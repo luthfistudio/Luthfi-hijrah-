@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered Google/Gmail user account profile synced with Luthfi Hijrah",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "loginMethod": {
+          "type": "string",
+          "enum": ["google", "whatsapp"]
+        },
+        "lastReadSurah": {
+          "type": "number"
+        },
+        "lastReadAyah": {
+          "type": "number"
+        },
+        "lastReadSurahName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "loginMethod",
+        "createdAt",
+        "updatedAt",
+        "lastLoginAt"
+      ]
+    },
+    "UserFavorites": {
+      "title": "UserFavorites",
+      "description": "User favorite hadith and doa IDs plus Quran reading progress",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "favoriteHadithIds": {
+          "type": "array"
+        },
+        "favoriteDoaIds": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "favoriteHadithIds", "favoriteDoaIds", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User account profiles readable by the owner or admin ahmadlthfi10@gmail.com"
+    },
+    "/users/{userId}/preferences/favorites": {
+      "schema": { "$ref": "#/entities/UserFavorites" },
+      "description": "User saved favorites for Hadith and Doa"
+    }
+  }
+}

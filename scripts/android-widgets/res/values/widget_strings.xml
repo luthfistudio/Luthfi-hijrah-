@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_desc_adzan">Jadwal sholat 5 waktu otomatis dan hitung mundur adzan berikutnya.</string>
+    <string name="widget_desc_calendar">Tanggal Hijriyah Ummul Qura, Masehi, dan catatan puasa sunnah.</string>
+    <string name="widget_desc_daily">Ayat Al-Qur\'an, Hadits, dan Doa pilihan berganti setiap hari.</string>
+    <string name="widget_desc_qibla">Arah kiblat presisi dan jarak ke Ka\'bah sesuai kota Anda.</string>
+</resources>

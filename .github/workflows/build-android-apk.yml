@@ -1,0 +1,99 @@
+name: Build Luthfi Hijrah Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm install
+          npm run build
+
+      - name: Add Capacitor Android & Adzan alarm audio
+        run: |
+          CAP_VER=$(node -p "require('./package.json').dependencies['@capacitor/core']")
+          npm install --no-save "@capacitor/android@${CAP_VER}"
+          npx cap add android
+          mkdir -p android/app/src/main/res/raw
+          cp public/assets/aistudio/mecca_56_22_43ade766.mp3 android/app/src/main/res/raw/adzan_alarm.mp3
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            const perms = [
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.SCHEDULE_EXACT_ALARM",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.RECEIVE_BOOT_COMPLETED"
+            ];
+            for (const perm of perms) {
+              if (!xml.includes(perm)) {
+                xml = xml.replace("<application", `    <uses-permission android:name="${perm}" />\n    <application`);
+              }
+            }
+            fs.writeFileSync(p, xml);
+          '
+          npx cap sync android
+          node scripts/inject-android-widgets.mjs
+
+      - name: Build Debug APK with Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare release APK file
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Luthfi-Hijrah-Android.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Luthfi-Hijrah-Android-APK
+          path: release-assets/Luthfi-Hijrah-Android.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-apk"
+          TITLE="Luthfi Hijrah Android APK"
+          BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
+          NOTES="Build otomatis APK Android Luthfi Hijrah ($BUILD_DATE) — mencakup 4 Widget Layar Utama & Adzan Offline."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/Luthfi-Hijrah-Android.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" release-assets/Luthfi-Hijrah-Android.apk --title "$TITLE" --notes "$NOTES" --latest
+          fi

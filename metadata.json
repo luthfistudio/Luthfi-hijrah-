@@ -1,0 +1,6 @@
+{
+  "name": "Luthfi Hijrah",
+  "description": "Aplikasi web dan PWA islami modern dengan jadwal sholat & adzan beduk otomatis, arah kiblat, Al-Qur'an 114 surah, belajar mengaji, ribuan hadits dan doa harian.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

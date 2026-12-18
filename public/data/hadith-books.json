@@ -1,0 +1,101 @@
+[
+  {
+    "slug": "bukhari",
+    "idPrefix": "hrbukhari",
+    "name": "Shahih al-Bukhari",
+    "shortName": "HR. Bukhari",
+    "author": "Imam al-Bukhari (w. 256 H)",
+    "arabicName": "صحيح البخاري",
+    "count": 6638,
+    "bytes": 13196145,
+    "file": "/data/hadith/bukhari.json"
+  },
+  {
+    "slug": "muslim",
+    "idPrefix": "hrmuslim",
+    "name": "Shahih Muslim",
+    "shortName": "HR. Muslim",
+    "author": "Imam Muslim (w. 261 H)",
+    "arabicName": "صحيح مسلم",
+    "count": 4930,
+    "bytes": 11886518,
+    "file": "/data/hadith/muslim.json"
+  },
+  {
+    "slug": "abu-daud",
+    "idPrefix": "hrabudaud",
+    "name": "Sunan Abu Dawud",
+    "shortName": "HR. Abu Dawud",
+    "author": "Imam Abu Dawud",
+    "arabicName": "سنن أبي داود",
+    "count": 4419,
+    "bytes": 8467138,
+    "file": "/data/hadith/abu-daud.json"
+  },
+  {
+    "slug": "tirmidzi",
+    "idPrefix": "hrtirmidzi",
+    "name": "Sunan at-Tirmidzi",
+    "shortName": "HR. at-Tirmidzi",
+    "author": "Imam at-Tirmidzi",
+    "arabicName": "سنن الترمذي",
+    "count": 3625,
+    "bytes": 8642984,
+    "file": "/data/hadith/tirmidzi.json"
+  },
+  {
+    "slug": "nasai",
+    "idPrefix": "hrnasai",
+    "name": "Sunan an-Nasa'i",
+    "shortName": "HR. an-Nasa'i",
+    "author": "Imam an-Nasa'i",
+    "arabicName": "سنن النسائي",
+    "count": 5364,
+    "bytes": 8473669,
+    "file": "/data/hadith/nasai.json"
+  },
+  {
+    "slug": "ibnu-majah",
+    "idPrefix": "hribnumajah",
+    "name": "Sunan Ibnu Majah",
+    "shortName": "HR. Ibnu Majah",
+    "author": "Imam Ibnu Majah",
+    "arabicName": "سنن ابن ماجه",
+    "count": 4285,
+    "bytes": 6337588,
+    "file": "/data/hadith/ibnu-majah.json"
+  },
+  {
+    "slug": "malik",
+    "idPrefix": "hrmalik",
+    "name": "Al-Muwaththa'",
+    "shortName": "HR. Malik",
+    "author": "Imam Malik bin Anas",
+    "arabicName": "موطأ مالك",
+    "count": 1587,
+    "bytes": 2071743,
+    "file": "/data/hadith/malik.json"
+  },
+  {
+    "slug": "ahmad",
+    "idPrefix": "hrahmad",
+    "name": "Musnad Ahmad",
+    "shortName": "HR. Ahmad",
+    "author": "Imam Ahmad bin Hanbal",
+    "arabicName": "مسند أحمد",
+    "count": 4305,
+    "bytes": 8197350,
+    "file": "/data/hadith/ahmad.json"
+  },
+  {
+    "slug": "darimi",
+    "idPrefix": "hrdarimi",
+    "name": "Sunan ad-Darimi",
+    "shortName": "HR. ad-Darimi",
+    "author": "Imam ad-Darimi",
+    "arabicName": "سنن الدارمي",
+    "count": 2949,
+    "bytes": 3945393,
+    "file": "/data/hadith/darimi.json"
+  }
+]

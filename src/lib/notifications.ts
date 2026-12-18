@@ -1,0 +1,268 @@
+import { playSoftReminderChime } from './audioEngine';
+
+export interface ReminderSettings {
+  adzanAlert: boolean;
+  quranSubuh: boolean;
+  quranSubuhTime: string;
+  quranMaghrib: boolean;
+  quranMaghribTime: string;
+  mengajiHarian: boolean;
+  mengajiHarianTime: string;
+  doaPagi: boolean;
+  doaPagiTime: string;
+  doaSore: boolean;
+  doaSoreTime: string;
+  hadithPagi: boolean;
+  hadithPagiTime: string;
+  hadithMalam: boolean;
+  hadithMalamTime: string;
+}
+
+export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
+  adzanAlert: true,
+  quranSubuh: true,
+  quranSubuhTime: '05:15',
+  quranMaghrib: true,
+  quranMaghribTime: '18:20',
+  mengajiHarian: true,
+  mengajiHarianTime: '19:30',
+  doaPagi: true,
+  doaPagiTime: '06:00',
+  doaSore: true,
+  doaSoreTime: '17:00',
+  hadithPagi: true,
+  hadithPagiTime: '06:30',
+  hadithMalam: true,
+  hadithMalamTime: '20:00',
+};
+
+export interface NoticeHadithSample {
+  id: string;
+  book: string;
+  narrator: string;
+  category?: string;
+  translation: string;
+}
+
+const FALLBACK_HADITH_POOL: NoticeHadithSample[] = [
+  {
+    id: 'hrbukhari-1',
+    book: 'Shahih al-Bukhari',
+    narrator: 'HR. Bukhari No. 1',
+    translation:
+      'Semua perbuatan tergantung niatnya, dan bagi tiap-tiap orang tergantung apa yang diniatkan.',
+  },
+  {
+    id: 'hrmuslim-1',
+    book: 'Shahih Muslim',
+    narrator: 'HR. Muslim No. 1',
+    translation:
+      'Bertakwalah kepada Allah, tunaikan shalat lima waktu, berpuasalah di bulan Ramadhan, dan berbuat baiklah kepada sesama.',
+  },
+  {
+    id: 'hrabudaud-4941',
+    book: 'Sunan Abu Dawud',
+    narrator: 'HR. Abu Dawud',
+    translation:
+      'Orang-orang yang penyayang akan disayangi oleh Ar-Rahman. Sayangilah yang di bumi, niscaya yang di langit akan menyayangimu.',
+  },
+  {
+    id: 'hrtirmidzi-1987',
+    book: 'Sunan at-Tirmidzi',
+    narrator: 'HR. at-Tirmidzi',
+    translation:
+      'Bertakwalah kepada Allah di mana saja engkau berada, ikutilah keburukan dengan kebaikan, dan pergaulilah manusia dengan akhlak mulia.',
+  },
+  {
+    id: 'hrnasai-4998',
+    book: "Sunan an-Nasa'i",
+    narrator: "HR. an-Nasa'i",
+    translation:
+      'Seorang muslim adalah orang yang kaum muslimin selamat dari gangguan lisan dan tangannya.',
+  },
+  {
+    id: 'hribnumajah-224',
+    book: 'Sunan Ibnu Majah',
+    narrator: 'HR. Ibnu Majah',
+    translation: 'Menuntut ilmu itu wajib atas setiap muslim.',
+  },
+  {
+    id: 'hrmalik-1616',
+    book: "Al-Muwaththa'",
+    narrator: 'HR. Malik',
+    translation:
+      'Aku tinggalkan kepada kalian dua perkara, kalian tidak akan tersesat selama berpegang teguh kepada keduanya: Kitabullah dan Sunnah Nabi-Nya.',
+  },
+  {
+    id: 'hrahmad-8595',
+    book: 'Musnad Ahmad',
+    narrator: 'HR. Ahmad',
+    translation:
+      'Sesungguhnya aku diutus hanya untuk menyempurnakan akhlak yang mulia.',
+  },
+  {
+    id: 'hrdarimi-3310',
+    book: 'Sunan ad-Darimi',
+    narrator: 'HR. ad-Darimi',
+    translation:
+      'Sebaik-baik kalian adalah orang yang mempelajari Al-Qur’an dan mengajarkannya.',
+  },
+];
+
+let cachedHadithPool: NoticeHadithSample[] | null = null;
+
+export async function getRandomHadithNoticeSample(): Promise<NoticeHadithSample> {
+  // Check if user already downloaded any full Kutubut Tis'ah books in CacheStorage to draw across all 38,102 hadiths
+  try {
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open('hadith-9-books-cache');
+      const keys = await cache.keys();
+      if (keys.length > 0 && Math.random() < 0.65) {
+        const pickedReq = keys[Math.floor(Math.random() * keys.length)];
+        const matched = await cache.match(pickedReq);
+        if (matched) {
+          const items = (await matched.clone().json()) as Array<{
+            n?: number;
+            t?: string;
+          }>;
+          const validItems = items.filter(
+            (x) => x && typeof x.t === 'string' && x.t.trim().length >= 40,
+          );
+          if (validItems.length > 0) {
+            const chosen = validItems[Math.floor(Math.random() * validItems.length)];
+            const urlSlug = pickedReq.url.split('/').pop()?.replace('.json', '') || 'bukhari';
+            const slugToBook: Record<string, { book: string; short: string }> = {
+              bukhari: { book: 'Shahih al-Bukhari', short: 'HR. Bukhari' },
+              muslim: { book: 'Shahih Muslim', short: 'HR. Muslim' },
+              'abu-daud': { book: 'Sunan Abu Dawud', short: 'HR. Abu Dawud' },
+              tirmidzi: { book: 'Sunan at-Tirmidzi', short: 'HR. at-Tirmidzi' },
+              nasai: { book: "Sunan an-Nasa'i", short: "HR. an-Nasa'i" },
+              'ibnu-majah': { book: 'Sunan Ibnu Majah', short: 'HR. Ibnu Majah' },
+              malik: { book: "Al-Muwaththa'", short: 'HR. Malik' },
+              ahmad: { book: 'Musnad Ahmad', short: 'HR. Ahmad' },
+              darimi: { book: 'Sunan ad-Darimi', short: 'HR. ad-Darimi' },
+            };
+            const meta = slugToBook[urlSlug] || { book: 'Kutubut Tis’ah', short: 'Hadits' };
+            return {
+              id: `${urlSlug}-${chosen.n || 0}`,
+              book: meta.book,
+              narrator: `${meta.short} No. ${chosen.n || 1}`,
+              translation: String(chosen.t || ''),
+            };
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore cache errors and use 9-book notice pool
+  }
+
+  try {
+    if (!cachedHadithPool || cachedHadithPool.length === 0) {
+      const resp = await fetch('/data/hadith-notice-pool.json');
+      if (resp.ok) {
+        const parsed = (await resp.json()) as Array<{
+          id?: string;
+          book?: string;
+          narrator?: string;
+          translation?: string;
+        }>;
+        const valid = parsed.filter(
+          (item): item is NoticeHadithSample =>
+            Boolean(item && item.translation && item.narrator && item.book),
+        );
+        if (valid.length > 0) {
+          cachedHadithPool = valid;
+        }
+      }
+    }
+  } catch {
+    // fallback safely below
+  }
+
+  const pool =
+    cachedHadithPool && cachedHadithPool.length > 0 ? cachedHadithPool : FALLBACK_HADITH_POOL;
+  const picked = pool[Math.floor(Math.random() * pool.length)] || FALLBACK_HADITH_POOL[0];
+  return picked;
+}
+
+function truncateNoticeText(text: string, maxLen = 190): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+export async function dispatchRandomHadithNotification(
+  slot: 'Pagi' | 'Malam',
+  tag?: string,
+): Promise<{ sent: boolean; title: string; body: string }> {
+  const sample = await getRandomHadithNoticeSample();
+  const title = `Hadits ${slot} — ${sample.narrator}`;
+  const body = `"${truncateNoticeText(sample.translation)}" (${sample.book})`;
+  const sent = await dispatchIslamicNotification(
+    title,
+    body,
+    tag || `luthfi-hijrah-hadith-${slot.toLowerCase()}`,
+  );
+  return { sent, title, body };
+}
+
+export async function requestBrowserNotificationPermission(): Promise<
+  NotificationPermission | 'unsupported'
+> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  if (Notification.permission === 'granted') {
+    return 'granted';
+  }
+  try {
+    const res = await Notification.requestPermission();
+    return res;
+  } catch {
+    return 'default';
+  }
+}
+
+export async function dispatchIslamicNotification(
+  title: string,
+  body: string,
+  tag?: string,
+  options?: { silent?: boolean },
+): Promise<boolean> {
+  if (!options?.silent) {
+    playSoftReminderChime();
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return false;
+  }
+  if (Notification.permission !== 'granted') {
+    return false;
+  }
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.showNotification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: tag || 'luthfi-hijrah-reminder',
+          renotify: true,
+          vibrate: [200, 100, 200],
+        } as NotificationOptions);
+        return true;
+      }
+    }
+    new Notification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      tag: tag || 'luthfi-hijrah-reminder',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,119 @@
+package com.luthfihijrah.app.widgets;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "WidgetBridge")
+public class WidgetBridgePlugin extends Plugin {
+
+  @PluginMethod
+  public void syncCity(PluginCall call) {
+    String name = call.getString("name", "DKI Jakarta");
+    String province = call.getString("province", "Jakarta");
+    Double lat = call.getDouble("lat", -6.2088);
+    Double lng = call.getDouble("lng", 106.8456);
+    String timeZone = call.getString("timeZone", "Asia/Jakarta");
+
+    Context ctx = getContext();
+    SharedPreferences prefs = ctx.getSharedPreferences(IslamicWidgetHelper.PREFS_NAME, Context.MODE_PRIVATE);
+    prefs.edit()
+        .putString(IslamicWidgetHelper.KEY_CITY_NAME, name)
+        .putString(IslamicWidgetHelper.KEY_CITY_PROVINCE, province)
+        .putFloat(IslamicWidgetHelper.KEY_LAT, lat != null ? lat.floatValue() : -6.2088f)
+        .putFloat(IslamicWidgetHelper.KEY_LNG, lng != null ? lng.floatValue() : 106.8456f)
+        .putString(IslamicWidgetHelper.KEY_TZ, timeZone)
+        .apply();
+
+    IslamicWidgetHelper.updateAllWidgets(ctx);
+
+    JSObject res = new JSObject();
+    res.put("updated", true);
+    call.resolve(res);
+  }
+
+  @PluginMethod
+  public void refreshAllWidgets(PluginCall call) {
+    IslamicWidgetHelper.updateAllWidgets(getContext());
+    JSObject res = new JSObject();
+    res.put("updated", true);
+    call.resolve(res);
+  }
+
+  @PluginMethod
+  public void getWidgetStatus(PluginCall call) {
+    Context ctx = getContext();
+    AppWidgetManager manager = AppWidgetManager.getInstance(ctx);
+    boolean canPin =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported();
+
+    int adzanCount = manager.getAppWidgetIds(new ComponentName(ctx, AdzanWidgetProvider.class)).length;
+    int calendarCount = manager.getAppWidgetIds(new ComponentName(ctx, CalendarWidgetProvider.class)).length;
+    int dailyCount = manager.getAppWidgetIds(new ComponentName(ctx, DailyVerseWidgetProvider.class)).length;
+    int qiblaCount = manager.getAppWidgetIds(new ComponentName(ctx, QiblaWidgetProvider.class)).length;
+
+    JSObject res = new JSObject();
+    res.put("supported", true);
+    res.put("canPin", canPin);
+    res.put("packageName", ctx.getPackageName());
+    res.put("adzanCount", adzanCount);
+    res.put("calendarCount", calendarCount);
+    res.put("dailyCount", dailyCount);
+    res.put("qiblaCount", qiblaCount);
+    call.resolve(res);
+  }
+
+  @PluginMethod
+  public void pinWidget(PluginCall call) {
+    String kind = call.getString("kind", "adzan");
+    Context ctx = getContext();
+    AppWidgetManager manager = AppWidgetManager.getInstance(ctx);
+
+    Class<?> providerClass;
+    int reqCode;
+    if ("calendar".equals(kind)) {
+      providerClass = CalendarWidgetProvider.class;
+      reqCode = 4502;
+    } else if ("daily".equals(kind)) {
+      providerClass = DailyVerseWidgetProvider.class;
+      reqCode = 4503;
+    } else if ("qibla".equals(kind)) {
+      providerClass = QiblaWidgetProvider.class;
+      reqCode = 4504;
+    } else {
+      providerClass = AdzanWidgetProvider.class;
+      reqCode = 4501;
+    }
+
+    JSObject res = new JSObject();
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !manager.isRequestPinAppWidgetSupported()) {
+      res.put("requested", false);
+      res.put("reason", "unsupported_launcher");
+      call.resolve(res);
+      return;
+    }
+
+    ComponentName provider = new ComponentName(ctx, providerClass);
+    Intent callbackIntent = new Intent(ctx, WidgetRefreshReceiver.class);
+    callbackIntent.setAction(IslamicWidgetHelper.ACTION_DAILY_WIDGET_UPDATE);
+    int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      flags |= PendingIntent.FLAG_IMMUTABLE;
+    }
+    PendingIntent successCallback = PendingIntent.getBroadcast(ctx, reqCode, callbackIntent, flags);
+
+    boolean requested = manager.requestPinAppWidget(provider, null, successCallback);
+    res.put("requested", requested);
+    res.put("reason", requested ? "dialog_shown" : "launcher_rejected");
+    call.resolve(res);
+  }
+}
