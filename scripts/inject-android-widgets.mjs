@@ -66,7 +66,11 @@ import android.widget.TextView;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 import com.luthfihijrah.app.widgets.WidgetBridgePlugin;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 
 public class MainActivity extends BridgeActivity {
   private static final String DIAGNOSTIC_TAG = "lh_native_diagnostic_overlay";
@@ -79,6 +83,8 @@ public class MainActivity extends BridgeActivity {
   private volatile int pageStartedCount = 0;
   private volatile int pageFinishedCount = 0;
   private volatile String lastPageEvent = "(belum ada)";
+  private volatile String inFlightIntercept = "-";
+  private volatile String streamState = "-";
   private volatile String lastNavError = "-";
   private volatile String lastHttpError = "-";
   private volatile String lastSslError = "-";
@@ -101,6 +107,84 @@ public class MainActivity extends BridgeActivity {
       interceptIdx++;
       interceptCount++;
     }
+  }
+
+  private byte[] readAllBytes(InputStream is, int maxBytes) throws Exception {
+    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+    byte[] buf = new byte[4096];
+    int n;
+    int total = 0;
+    while ((n = is.read(buf)) != -1) {
+      total += n;
+      if (total > maxBytes) {
+        throw new IllegalStateException("stream>" + maxBytes);
+      }
+      bos.write(buf, 0, n);
+    }
+    return bos.toByteArray();
+  }
+
+  private Map<String, String> sanitizeHeaders(Map<String, String> rawHeaders) {
+    Map<String, String> clean = new HashMap<>();
+    if (rawHeaders != null) {
+      for (Map.Entry<String, String> entry : rawHeaders.entrySet()) {
+        String k = entry.getKey();
+        String v = entry.getValue();
+        if (k == null || v == null) continue;
+        String lower = k.toLowerCase();
+        if ("content-length".equals(lower)
+            || "transfer-encoding".equals(lower)
+            || "content-encoding".equals(lower)) {
+          continue;
+        }
+        clean.put(k, v);
+      }
+    }
+    return clean;
+  }
+
+  private WebResourceResponse bufferHtmlResponse(
+      String url, WebResourceResponse orig) {
+    long start = System.currentTimeMillis();
+    String mime = orig != null && orig.getMimeType() != null ? orig.getMimeType() : "text/html";
+    String encoding = orig != null && orig.getEncoding() != null ? orig.getEncoding() : "UTF-8";
+    int code = orig != null && orig.getStatusCode() > 0 ? orig.getStatusCode() : 200;
+    String reason = orig != null && orig.getReasonPhrase() != null && !orig.getReasonPhrase().isEmpty()
+        ? orig.getReasonPhrase()
+        : "OK";
+    Map<String, String> headers = sanitizeHeaders(orig != null ? orig.getResponseHeaders() : null);
+
+    byte[] bytes = null;
+    if (orig != null && orig.getData() != null) {
+      streamState = "READING:" + url;
+      try (InputStream is = orig.getData()) {
+        bytes = readAllBytes(is, 2 * 1024 * 1024);
+      } catch (Throwable t) {
+        streamState = "READ_ERR:" + t.getClass().getSimpleName() + ":" + t.getMessage();
+      }
+    }
+
+    if (bytes == null || bytes.length == 0) {
+      streamState = "FALLBACK_ASSET:" + url;
+      try (InputStream assetIs = getAssets().open("public/index.html")) {
+        bytes = readAllBytes(assetIs, 2 * 1024 * 1024);
+        mime = "text/html";
+        encoding = "UTF-8";
+        code = 200;
+        reason = "OK";
+      } catch (Throwable t) {
+        streamState = "ASSET_ERR:" + t.getClass().getSimpleName() + ":" + t.getMessage();
+        return orig;
+      }
+    }
+
+    long elapsed = System.currentTimeMillis() - start;
+    streamState = "DONE:" + bytes.length + "B/" + elapsed + "ms";
+    recordIntercept(
+        url,
+        mime + " #" + code + " " + bytes.length + "B " + elapsed + "ms hdr=" + headers.keySet());
+    return new WebResourceResponse(
+        mime, encoding, code, reason, headers, new ByteArrayInputStream(bytes));
   }
 
   private String formatRecentIntercepts() {
@@ -156,13 +240,27 @@ public class MainActivity extends BridgeActivity {
           @Override
           public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "null";
+            String path = request != null && request.getUrl() != null ? request.getUrl().getPath() : "";
+            boolean isRootHtml =
+                url.startsWith("https://localhost")
+                    && (path == null || path.isEmpty() || "/".equals(path) || path.endsWith(".html"));
+            inFlightIntercept = url;
             try {
               WebResourceResponse resp = super.shouldInterceptRequest(view, request);
-              String info = resp == null ? "NULL" : (resp.getMimeType() + " #" + resp.getStatusCode());
+              inFlightIntercept = "-";
+              String mime = resp != null ? resp.getMimeType() : null;
+              if (isRootHtml || (mime != null && mime.contains("text/html") && url.startsWith("https://localhost"))) {
+                return bufferHtmlResponse(url, resp);
+              }
+              String info = resp == null ? "NULL" : (mime + " #" + resp.getStatusCode());
               recordIntercept(url, info);
               return resp;
             } catch (Throwable t) {
+              inFlightIntercept = "-";
               recordIntercept(url, "ERR:" + t.getClass().getSimpleName() + ":" + t.getMessage());
+              if (isRootHtml) {
+                return bufferHtmlResponse(url, null);
+              }
               throw t;
             }
           }
@@ -351,6 +449,8 @@ public class MainActivity extends BridgeActivity {
     sb.append("PageEvt: start=").append(pageStartedCount)
         .append(", finish=").append(pageFinishedCount)
         .append(", last=").append(lastPageEvent).append("\\n");
+    sb.append("InFlight: ").append(inFlightIntercept)
+        .append(" | Stream: ").append(streamState).append("\\n");
     sb.append("Intercept: ").append(formatRecentIntercepts()).append("\\n");
     sb.append("NavErr: ").append(lastNavError).append("\\n");
     sb.append("HttpErr: ").append(lastHttpError).append("\\n");
