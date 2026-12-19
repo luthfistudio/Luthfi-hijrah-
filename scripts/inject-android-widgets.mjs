@@ -70,26 +70,41 @@ public class MainActivity extends BridgeActivity {
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private boolean retriedLoadOnce = false;
   private boolean userClosedDiagnostic = false;
+  private boolean pageVerifiedHealthy = false;
+  private String lastStep = "init";
+  private String lastProbeValue = "(belum ada callback JS)";
+  private String initWebViewUrl = "(belum dicek)";
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
-    registerPlugin(WidgetBridgePlugin.class);
+    lastStep = "before_registerPlugin";
+    try {
+      registerPlugin(WidgetBridgePlugin.class);
+      lastStep = "after_registerPlugin";
+    } catch (Exception e) {
+      lastStep = "registerPlugin_err:" + e.getMessage();
+    }
     super.onCreate(savedInstanceState);
+    lastStep = "after_super_onCreate";
 
     try {
       WebView webView = getSafeWebView();
       if (webView != null) {
+        lastStep = "webview_found";
+        initWebViewUrl = String.valueOf(webView.getUrl());
         boolean isDebuggable =
             (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (isDebuggable) {
           WebView.setWebContentsDebuggingEnabled(true);
         }
         webView.setVisibility(View.VISIBLE);
+        webView.setAlpha(1f);
         webView.setBackgroundColor(Color.parseColor("#044E3B"));
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
 
         PackageInfo pkg = getPackageManager().getPackageInfo(getPackageName(), 0);
         SharedPreferences prefs = getSharedPreferences(META_PREFS, Context.MODE_PRIVATE);
@@ -98,13 +113,38 @@ public class MainActivity extends BridgeActivity {
           webView.clearCache(true);
           prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
         }
+        lastStep = "onCreate_done";
+      } else {
+        lastStep = "webview_null";
       }
-    } catch (Exception ignored) {
-      // Never block startup if WebView/package metadata check fails
+    } catch (Exception ex) {
+      lastStep = "onCreate_err:" + ex.getMessage();
     }
 
-    mainHandler.postDelayed(() -> probeWebView(false), 2500L);
-    mainHandler.postDelayed(() -> probeWebView(true), 5500L);
+    scheduleProbes();
+  }
+
+  @Override
+  public void onResume() {
+    super.onResume();
+    if (!pageVerifiedHealthy && !userClosedDiagnostic) {
+      scheduleProbes();
+    }
+  }
+
+  private void scheduleProbes() {
+    mainHandler.removeCallbacksAndMessages(null);
+    mainHandler.postDelayed(() -> probeWebView(), 1500L);
+    mainHandler.postDelayed(() -> probeWebView(), 3000L);
+    mainHandler.postDelayed(() -> {
+      if (!isFinishing() && !isDestroyed() && !userClosedDiagnostic && !pageVerifiedHealthy) {
+        WebView wv = getSafeWebView();
+        if (wv != null && (wv.getWidth() == 0 || wv.getHeight() == 0)) {
+          wv.requestLayout();
+        }
+        showDiagnosticOverlay(buildDiagnosticReport(wv, lastProbeValue));
+      }
+    }, 5000L);
   }
 
   @Override
@@ -117,13 +157,11 @@ public class MainActivity extends BridgeActivity {
     return this.getBridge() != null ? this.getBridge().getWebView() : null;
   }
 
-  private void probeWebView(boolean showOverlayIfEmpty) {
+  private void probeWebView() {
     if (isFinishing() || userClosedDiagnostic) return;
     WebView webView = getSafeWebView();
     if (webView == null) {
-      if (showOverlayIfEmpty) {
-        showDiagnosticOverlay("WebView null (Capacitor bridge gagal inisialisasi).");
-      }
+      lastProbeValue = "webview_null";
       return;
     }
 
@@ -139,6 +177,7 @@ public class MainActivity extends BridgeActivity {
 
     try {
       webView.evaluateJavascript(js, value -> {
+        lastProbeValue = value == null ? "callback_null" : value;
         boolean hasError = value != null
             && (value.contains("ERR:") || (value.contains("|E:") && !value.contains("|E:|END")));
         boolean stuckOnSplash = value != null && value.contains("|SP:1|");
@@ -151,6 +190,7 @@ public class MainActivity extends BridgeActivity {
             || value.contains("ERR:");
 
         if (!looksEmpty && !stuckOnSplash && !hasError) {
+          pageVerifiedHealthy = true;
           removeDiagnosticOverlay();
           return;
         }
@@ -161,22 +201,22 @@ public class MainActivity extends BridgeActivity {
             webView.loadUrl("https://localhost/");
           } catch (Exception ignored) {
           }
-          return;
-        }
-
-        if (showOverlayIfEmpty) {
-          showDiagnosticOverlay(buildDiagnosticReport(webView, value));
         }
       });
     } catch (Exception ex) {
-      if (showOverlayIfEmpty) {
-        showDiagnosticOverlay(buildDiagnosticReport(webView, "eval-ex: " + ex.getMessage()));
-      }
+      lastProbeValue = "eval-ex:" + ex.getMessage();
     }
   }
 
   private String buildDiagnosticReport(WebView webView, String jsProbe) {
     StringBuilder sb = new StringBuilder();
+    try {
+      PackageInfo pkg = getPackageManager().getPackageInfo(getPackageName(), 0);
+      sb.append("Versi APK: ").append(pkg.versionName).append(" (build ").append(pkg.versionCode).append(")\\n");
+    } catch (Exception ignored) {
+    }
+    sb.append("Step onCreate: ").append(lastStep).append("\\n");
+    sb.append("URL Awal: ").append(initWebViewUrl).append("\\n");
     sb.append("Perangkat: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
         .append(" (Android ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append(")\\n");
 
@@ -190,9 +230,16 @@ public class MainActivity extends BridgeActivity {
     } catch (Exception ignored) {
     }
 
-    sb.append("URL WebView: ").append(webView.getUrl()).append("\\n");
-    sb.append("Ukuran WebView: ").append(webView.getWidth()).append("x").append(webView.getHeight())
-        .append(" (vis=").append(webView.getVisibility()).append(")\\n");
+    if (webView != null) {
+      sb.append("URL WebView: ").append(webView.getUrl()).append("\\n");
+      sb.append("Judul/Progres: ").append(webView.getTitle()).append(" / ")
+          .append(webView.getProgress()).append("%\\n");
+      sb.append("Ukuran WebView: ").append(webView.getWidth()).append("x").append(webView.getHeight())
+          .append(" (contentH=").append(webView.getContentHeight())
+          .append(", vis=").append(webView.getVisibility()).append(")\\n");
+    } else {
+      sb.append("WebView: NULL\\n");
+    }
 
     try {
       InputStream is = getAssets().open("public/index.html");
@@ -211,17 +258,27 @@ public class MainActivity extends BridgeActivity {
     }
 
     sb.append("Status JS: ").append(jsProbe == null ? "null" : jsProbe).append("\\n");
-    sb.append("\\nSilakan foto layar ini jika tampilan belum muncul agar penyebab pastinya bisa langsung diperbaiki.");
+    sb.append("\\nSilakan foto layar ini agar penyebab pastinya bisa langsung diperbaiki.");
     return sb.toString();
   }
 
-  private void removeDiagnosticOverlay() {
+  private ViewGroup getOverlayRoot() {
     ViewGroup content = findViewById(android.R.id.content);
-    if (content == null) return;
-    View existing = content.findViewWithTag(DIAGNOSTIC_TAG);
-    if (existing != null) {
-      content.removeView(existing);
-    }
+    if (content != null) return content;
+    View decor = getWindow() != null ? getWindow().getDecorView() : null;
+    if (decor instanceof ViewGroup) return (ViewGroup) decor;
+    return null;
+  }
+
+  private void removeDiagnosticOverlay() {
+    runOnUiThread(() -> {
+      ViewGroup content = getOverlayRoot();
+      if (content == null) return;
+      View existing = content.findViewWithTag(DIAGNOSTIC_TAG);
+      if (existing != null) {
+        content.removeView(existing);
+      }
+    });
   }
 
   private int dp(int value) {
@@ -230,10 +287,14 @@ public class MainActivity extends BridgeActivity {
   }
 
   private void showDiagnosticOverlay(String reportText) {
-    if (isFinishing() || userClosedDiagnostic) return;
-    ViewGroup content = findViewById(android.R.id.content);
-    if (content == null) return;
-    removeDiagnosticOverlay();
+    runOnUiThread(() -> {
+      if (isFinishing() || isDestroyed() || userClosedDiagnostic) return;
+      ViewGroup content = getOverlayRoot();
+      if (content == null) return;
+      View existing = content.findViewWithTag(DIAGNOSTIC_TAG);
+      if (existing != null) {
+        content.removeView(existing);
+      }
 
     FrameLayout backdrop = new FrameLayout(this);
     backdrop.setTag(DIAGNOSTIC_TAG);
@@ -289,13 +350,16 @@ public class MainActivity extends BridgeActivity {
     btnLp1.rightMargin = dp(8);
     retryBtn.setLayoutParams(btnLp1);
     retryBtn.setOnClickListener(v -> {
+      pageVerifiedHealthy = false;
+      retriedLoadOnce = false;
+      lastProbeValue = "(memuat ulang...)";
       removeDiagnosticOverlay();
       WebView wv = getSafeWebView();
       if (wv != null) {
         wv.clearCache(true);
         wv.loadUrl("https://localhost/");
       }
-      mainHandler.postDelayed(() -> probeWebView(true), 6000L);
+      scheduleProbes();
     });
 
     Button closeBtn = new Button(this);
@@ -323,6 +387,7 @@ public class MainActivity extends BridgeActivity {
     backdrop.addView(card, cardLp);
     content.addView(backdrop, new FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    });
   }
 }
 `;
