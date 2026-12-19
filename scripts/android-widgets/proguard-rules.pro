@@ -1,6 +1,11 @@
-# Capacitor core & plugins
--keep class com.getcapacitor.** { *; }
+# Capacitor core, bridge & all plugins (keep intact even if R8 is enabled later)
+-keep public class com.getcapacitor.** { *; }
+-keep interface com.getcapacitor.** { *; }
+-keep public class org.apache.cordova.** { *; }
 -keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keep class * extends com.getcapacitor.Plugin {
+    *;
+}
 -keepclassmembers class * {
     @com.getcapacitor.PluginMethod public *;
     @android.webkit.JavascriptInterface public *;
@@ -14,5 +19,7 @@
 
 # Keep WebView & AndroidX WebKit bridge classes intact
 -keep class androidx.webkit.** { *; }
--keepattributes *Annotation*,Signature,SourceFile,LineNumberTable
+-keep class androidx.core.splashscreen.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 -dontwarn org.json.**
+-dontwarn sun.misc.**

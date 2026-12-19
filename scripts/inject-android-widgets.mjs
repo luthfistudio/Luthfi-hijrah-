@@ -94,20 +94,17 @@ public class MainActivity extends BridgeActivity {
         PackageInfo pkg = getPackageManager().getPackageInfo(getPackageName(), 0);
         SharedPreferences prefs = getSharedPreferences(META_PREFS, Context.MODE_PRIVATE);
         long lastSeenUpdate = prefs.getLong(KEY_LAST_UPDATE, -1L);
-        if (lastSeenUpdate == -1L) {
-          prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
-        } else if (lastSeenUpdate != pkg.lastUpdateTime) {
+        if (lastSeenUpdate != pkg.lastUpdateTime) {
           webView.clearCache(true);
           prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
-          webView.loadUrl("https://localhost/");
         }
       }
     } catch (Exception ignored) {
       // Never block startup if WebView/package metadata check fails
     }
 
-    mainHandler.postDelayed(() -> probeWebView(false), 3500L);
-    mainHandler.postDelayed(() -> probeWebView(true), 8500L);
+    mainHandler.postDelayed(() -> probeWebView(false), 2500L);
+    mainHandler.postDelayed(() -> probeWebView(true), 5500L);
   }
 
   @Override
@@ -135,11 +132,16 @@ public class MainActivity extends BridgeActivity {
             + "var r=document.getElementById('root');"
             + "var b=document.body;"
             + "var t=b?(b.innerText||'').trim():'';"
-            + "return 'OK:'+t.length+'|R:'+(r?r.innerHTML.length:-1)+'|S:'+document.readyState+'|U:'+location.href;"
+            + "var splash=document.getElementById('lh-boot-splash')?'1':'0';"
+            + "var err=window.__lhLastError?String(window.__lhLastError):'';"
+            + "return 'OK:'+t.length+'|R:'+(r?r.innerHTML.length:-1)+'|SP:'+splash+'|S:'+document.readyState+'|U:'+location.href+'|E:'+err+'|END';"
             + "}catch(e){return 'ERR:'+String(e);}})()";
 
     try {
       webView.evaluateJavascript(js, value -> {
+        boolean hasError = value != null
+            && (value.contains("ERR:") || (value.contains("|E:") && !value.contains("|E:|END")));
+        boolean stuckOnSplash = value != null && value.contains("|SP:1|");
         boolean looksEmpty = value == null
             || "null".equals(value)
             || value.contains("OK:0|")
@@ -148,12 +150,12 @@ public class MainActivity extends BridgeActivity {
             || value.contains("about:blank")
             || value.contains("ERR:");
 
-        if (!looksEmpty) {
+        if (!looksEmpty && !stuckOnSplash && !hasError) {
           removeDiagnosticOverlay();
           return;
         }
 
-        if (!retriedLoadOnce) {
+        if (!retriedLoadOnce && looksEmpty) {
           retriedLoadOnce = true;
           try {
             webView.loadUrl("https://localhost/");
@@ -199,6 +201,13 @@ public class MainActivity extends BridgeActivity {
       sb.append("Aset public/index.html: ADA (~").append(bytes).append(" byte)\\n");
     } catch (Exception e) {
       sb.append("Aset public/index.html: TIDAK DITEMUKAN (").append(e.getMessage()).append(")\\n");
+    }
+
+    try {
+      String[] assets = getAssets().list("public/assets");
+      sb.append("Jumlah file public/assets: ").append(assets == null ? -1 : assets.length).append("\\n");
+    } catch (Exception e) {
+      sb.append("List public/assets error: ").append(e.getMessage()).append("\\n");
     }
 
     sb.append("Status JS: ").append(jsProbe == null ? "null" : jsProbe).append("\\n");
@@ -480,7 +489,7 @@ android {`;
             if (lhHasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled true
+            minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -498,7 +507,7 @@ android {`;
     !verifyGradle.includes('LH_RELEASE_SIGNING') ||
     !verifyGradle.includes('lhHasReleaseSigning') ||
     !verifyGradle.includes('signingConfigs.release') ||
-    !verifyGradle.includes('minifyEnabled true') ||
+    !verifyGradle.includes('minifyEnabled false') ||
     !verifyGradle.includes('shrinkResources false')
   ) {
     console.error('Gradle release signing verification failed in android/app/build.gradle');

@@ -73,6 +73,7 @@ jobs:
             fs.writeFileSync(p, xml);
           '
           npx cap sync android
+          rm -f android/app/src/main/assets/public/assets/aistudio/Screenshot_*.jpg
           node scripts/inject-android-widgets.mjs
           echo "=== Verifying Android web assets ==="
           test -s android/app/src/main/assets/public/index.html

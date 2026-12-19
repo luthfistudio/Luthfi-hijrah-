@@ -22,8 +22,8 @@
   </head>
   <body class="bg-[#044E3B] text-[#10211B] antialiased selection:bg-emerald-900 selection:text-amber-200">
     <div id="root">
-      <div id="lh-boot-splash" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#044E3B;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
-        <div style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.6);">
+      <div id="lh-boot-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#044E3B;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
+        <div style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.75);">
           <div style="font-size:20px;font-weight:700;letter-spacing:0.12em;color:#FDE68A;">LUTHFI HIJRAH</div>
           <div id="lh-boot-status" style="margin-top:8px;font-size:13px;color:#D1FAE5;">Menyiapkan ruang ibadah...</div>
         </div>
@@ -31,6 +31,7 @@
     </div>
     <script>
       (function () {
+        window.__lhLastError = '';
         if (typeof Object.hasOwn !== 'function') {
           Object.hasOwn = function (obj, prop) {
             return Object.prototype.hasOwnProperty.call(obj, prop);
@@ -49,12 +50,13 @@
         }
 
         function showBootError(message) {
+          window.__lhLastError = String(message || 'Terjadi kesalahan saat memuat.');
           var boot = document.getElementById('lh-boot-splash');
           if (!boot) return;
           var root = document.getElementById('root');
           if (!root) return;
           root.innerHTML =
-            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#022C22;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">' +
+            '<div style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#022C22;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">' +
               '<div style="max-width:420px;width:100%;background:rgba(4,78,59,0.55);border:1px solid rgba(251,191,36,0.35);border-radius:16px;padding:24px;">' +
                 '<div style="font-size:18px;font-weight:700;color:#FEF3C7;">Gagal Memuat Aplikasi</div>' +
                 '<div id="lh-boot-err-text" style="margin-top:10px;font-size:13px;line-height:1.5;color:#D1FAE5;word-break:break-word;"></div>' +
@@ -62,7 +64,7 @@
               '</div>' +
             '</div>';
           var textEl = document.getElementById('lh-boot-err-text');
-          if (textEl) textEl.textContent = String(message || 'Terjadi kesalahan saat memuat.');
+          if (textEl) textEl.textContent = window.__lhLastError;
         }
 
         window.addEventListener('error', function (e) {
