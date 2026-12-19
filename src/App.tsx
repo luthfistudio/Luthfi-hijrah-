@@ -95,15 +95,27 @@ export default function App() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState('');
 
-  const [selectedTrackId, setSelectedTrackId] = useState<string>(
-    () => localStorage.getItem(TRACK_STORAGE_KEY) || ADZAN_TRACKS[0].id,
-  );
-  const [bedukEnabled, setBedukEnabled] = useState<boolean>(
-    () => localStorage.getItem(BEDUK_STORAGE_KEY) !== 'false',
-  );
-  const [autoAdzanEnabled, setAutoAdzanEnabled] = useState<boolean>(
-    () => localStorage.getItem(AUTO_ADZAN_KEY) !== 'false',
-  );
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(TRACK_STORAGE_KEY) || ADZAN_TRACKS[0].id;
+    } catch {
+      return ADZAN_TRACKS[0].id;
+    }
+  });
+  const [bedukEnabled, setBedukEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(BEDUK_STORAGE_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [autoAdzanEnabled, setAutoAdzanEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTO_ADZAN_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [adzanPhase, setAdzanPhase] = useState<AdzanPhase>('idle');
   const [adzanError, setAdzanError] = useState('');
   const [adzanAutoplayBlocked, setAdzanAutoplayBlocked] = useState(false);

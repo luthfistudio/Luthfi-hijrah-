@@ -20,8 +20,75 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cormorant+Garamond:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet" />
   </head>
-  <body class="bg-[#F7F8F6] text-[#10211B] antialiased selection:bg-emerald-900 selection:text-amber-200">
-    <div id="root"></div>
+  <body class="bg-[#022C22] text-[#10211B] antialiased selection:bg-emerald-900 selection:text-amber-200">
+    <div id="root">
+      <div id="lh-boot-splash" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#022C22;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
+        <div style="font-size:20px;font-weight:700;letter-spacing:0.12em;">LUTHFI HIJRAH</div>
+        <div id="lh-boot-status" style="margin-top:8px;font-size:13px;color:#A7F3D0;">Menyiapkan ruang ibadah...</div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        if (typeof Object.hasOwn !== 'function') {
+          Object.hasOwn = function (obj, prop) {
+            return Object.prototype.hasOwnProperty.call(obj, prop);
+          };
+        }
+        if (typeof String.prototype.replaceAll !== 'function') {
+          String.prototype.replaceAll = function (search, replacement) {
+            if (search instanceof RegExp) {
+              if (!search.global) {
+                throw new TypeError('replaceAll must be called with a global RegExp');
+              }
+              return this.replace(search, replacement);
+            }
+            return this.split(search).join(replacement);
+          };
+        }
+
+        function showBootError(message) {
+          var boot = document.getElementById('lh-boot-splash');
+          if (!boot) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#022C22;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">' +
+              '<div style="max-width:420px;width:100%;background:rgba(4,78,59,0.55);border:1px solid rgba(251,191,36,0.35);border-radius:16px;padding:24px;">' +
+                '<div style="font-size:18px;font-weight:700;color:#FEF3C7;">Gagal Memuat Aplikasi</div>' +
+                '<div id="lh-boot-err-text" style="margin-top:10px;font-size:13px;line-height:1.5;color:#D1FAE5;word-break:break-word;"></div>' +
+                '<button type="button" onclick="location.reload()" style="margin-top:16px;padding:10px 18px;border-radius:10px;border:0;background:#D4AF37;color:#022C22;font-weight:700;font-size:13px;">Muat Ulang</button>' +
+              '</div>' +
+            '</div>';
+          var textEl = document.getElementById('lh-boot-err-text');
+          if (textEl) textEl.textContent = String(message || 'Terjadi kesalahan saat memuat.');
+        }
+
+        window.addEventListener('error', function (e) {
+          if (!document.getElementById('lh-boot-splash')) return;
+          if (e && e.target && e.target !== window) {
+            if (e.target.tagName === 'SCRIPT') {
+              showBootError('Gagal memuat skrip: ' + (e.target.src || 'modul tidak ditemukan'));
+            }
+            return;
+          }
+          var detail = e && e.message ? e.message : 'Kesalahan skrip tidak diketahui';
+          showBootError(detail);
+        }, true);
+
+        window.addEventListener('unhandledrejection', function (e) {
+          if (!document.getElementById('lh-boot-splash')) return;
+          var reason = e && e.reason;
+          var msg = reason && reason.message ? reason.message : String(reason || 'Promise ditolak');
+          showBootError(msg);
+        });
+
+        setTimeout(function () {
+          if (document.getElementById('lh-boot-splash')) {
+            showBootError('Aplikasi terlalu lama memuat. Silakan coba Muat Ulang, atau hapus cache/data aplikasi Luthfi Hijrah lalu buka kembali.');
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

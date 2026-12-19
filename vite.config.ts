@@ -189,6 +189,9 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      target: 'es2020',
+    },
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },

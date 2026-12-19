@@ -31,15 +31,40 @@ const mainActivityPath = path.join(
 );
 const mainActivitySource = `package com.luthfihijrah.app;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import com.luthfihijrah.app.widgets.WidgetBridgePlugin;
 
 public class MainActivity extends BridgeActivity {
+  private static final String META_PREFS = "luthfi_hijrah_meta";
+  private static final String KEY_LAST_UPDATE = "apk_last_update_time";
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     registerPlugin(WidgetBridgePlugin.class);
     super.onCreate(savedInstanceState);
+
+    try {
+      WebView webView = this.getBridge() != null ? this.getBridge().getWebView() : null;
+      if (webView != null) {
+        webView.setBackgroundColor(Color.parseColor("#022C22"));
+
+        PackageInfo pkg = getPackageManager().getPackageInfo(getPackageName(), 0);
+        SharedPreferences prefs = getSharedPreferences(META_PREFS, Context.MODE_PRIVATE);
+        long lastSeenUpdate = prefs.getLong(KEY_LAST_UPDATE, -1L);
+        if (lastSeenUpdate != pkg.lastUpdateTime) {
+          webView.clearCache(true);
+          prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
+        }
+      }
+    } catch (Exception ignored) {
+      // Never block startup if WebView/package metadata check fails
+    }
   }
 }
 `;
