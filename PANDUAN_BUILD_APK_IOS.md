@@ -67,3 +67,28 @@ npm run build
    ```
 2. Tambahkan file audio `adzan_alarm.mp3` ke bundle resource Xcode (maksimal 30 detik sesuai aturan notifikasi iOS, atau gunakan notifikasi pengingat lokal standar).
 3. Atur *Signing & Capabilities* dengan akun Apple Developer, lalu distribusikan melalui **TestFlight** atau **App Store** (iOS tidak mendukung instalasi bebas file mentah seperti APK dari MediaFire).
+
+---
+
+## 4. Agar Aman & Lolos Pemeriksaan Google Play Protect (Release Keystore)
+Workflow GitHub sekarang otomatis membangun **Release APK** (`debuggable=false`, R8 teroptimasi, HTTPS-only, ikon & splash resmi, serta file **`Luthfi-Hijrah-PlayStore.aab`** siap Play Console).
+
+Untuk hasil terbaik di **Google Play Protect** (tanda tangan permanen agar pengguna bisa update tanpa uninstall):
+1. Buat keystore rilis sekali saja (di komputer / Termux HP):
+   ```bash
+   keytool -genkeypair -v -keystore luthfi-hijrah.jks -storetype PKCS12 -alias luthfihijrah -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. Encode keystore ke Base64:
+   ```bash
+   base64 -w 0 luthfi-hijrah.jks
+   ```
+3. Buka repo GitHub → **Settings → Secrets and variables → Actions**, lalu tambahkan 4 secret berikut:
+   - `ANDROID_KEYSTORE_BASE64` (hasil Base64 dari langkah 2)
+   - `ANDROID_KEYSTORE_PASSWORD` (kata sandi keystore)
+   - `ANDROID_KEY_ALIAS` (`luthfihijrah`)
+   - `ANDROID_KEY_PASSWORD` (kata sandi key)
+4. Jalankan ulang workflow **Build Luthfi Hijrah Android APK**.
+5. **Catatan penting soal Google Play Protect:** aplikasi apa pun yang dipasang di luar Play Store (*sideload*) tetap bisa memunculkan peringatan "Aplikasi tidak dikenal" dari Google Play Protect sampai reputasi sertifikat pengembangnya dikenal. Cara resmi menghilangkan peringatan tersebut sepenuhnya adalah:
+   - Ajukan *Play Protect Appeal* resmi dengan mengunggah APK rilis bertanda tangan permanen tersebut, **atau**
+   - Publikasikan file **`Luthfi-Hijrah-PlayStore.aab`** ke **Google Play Console** (minimal jalur *Internal Testing*).
+

@@ -10,7 +10,7 @@ if (!fs.existsSync(androidMain)) {
   process.exit(1);
 }
 
-// 1. Copy Java widget files & XML/PNG resources
+// 1. Copy Java widget files, resources (icons, splash, widgets, security xml), & ProGuard rules
 fs.cpSync(path.join(srcWidgets, 'java'), path.join(androidMain, 'java'), {
   recursive: true,
   force: true,
@@ -19,6 +19,11 @@ fs.cpSync(path.join(srcWidgets, 'res'), path.join(androidMain, 'res'), {
   recursive: true,
   force: true,
 });
+const proguardSrc = path.join(srcWidgets, 'proguard-rules.pro');
+const proguardDst = path.join(root, 'android', 'app', 'proguard-rules.pro');
+if (fs.existsSync(proguardSrc)) {
+  fs.copyFileSync(proguardSrc, proguardDst);
+}
 
 // 2. Patch MainActivity.java to register WidgetBridgePlugin
 const mainActivityPath = path.join(
@@ -33,16 +38,38 @@ const mainActivitySource = `package com.luthfihijrah.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import com.getcapacitor.BridgeActivity;
 import com.luthfihijrah.app.widgets.WidgetBridgePlugin;
+import java.io.InputStream;
 
 public class MainActivity extends BridgeActivity {
   private static final String META_PREFS = "luthfi_hijrah_meta";
   private static final String KEY_LAST_UPDATE = "apk_last_update_time";
+  private static final String DIAGNOSTIC_TAG = "lh_native_diagnostic_overlay";
+
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private boolean retriedLoadOnce = false;
+  private boolean userClosedDiagnostic = false;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -50,21 +77,243 @@ public class MainActivity extends BridgeActivity {
     super.onCreate(savedInstanceState);
 
     try {
-      WebView webView = this.getBridge() != null ? this.getBridge().getWebView() : null;
+      WebView webView = getSafeWebView();
       if (webView != null) {
-        webView.setBackgroundColor(Color.parseColor("#022C22"));
+        boolean isDebuggable =
+            (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (isDebuggable) {
+          WebView.setWebContentsDebuggingEnabled(true);
+        }
+        webView.setVisibility(View.VISIBLE);
+        webView.setBackgroundColor(Color.parseColor("#044E3B"));
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
 
         PackageInfo pkg = getPackageManager().getPackageInfo(getPackageName(), 0);
         SharedPreferences prefs = getSharedPreferences(META_PREFS, Context.MODE_PRIVATE);
         long lastSeenUpdate = prefs.getLong(KEY_LAST_UPDATE, -1L);
-        if (lastSeenUpdate != pkg.lastUpdateTime) {
+        if (lastSeenUpdate == -1L) {
+          prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
+        } else if (lastSeenUpdate != pkg.lastUpdateTime) {
           webView.clearCache(true);
           prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
+          webView.loadUrl("https://localhost/");
         }
       }
     } catch (Exception ignored) {
       // Never block startup if WebView/package metadata check fails
     }
+
+    mainHandler.postDelayed(() -> probeWebView(false), 3500L);
+    mainHandler.postDelayed(() -> probeWebView(true), 8500L);
+  }
+
+  @Override
+  public void onDestroy() {
+    mainHandler.removeCallbacksAndMessages(null);
+    super.onDestroy();
+  }
+
+  private WebView getSafeWebView() {
+    return this.getBridge() != null ? this.getBridge().getWebView() : null;
+  }
+
+  private void probeWebView(boolean showOverlayIfEmpty) {
+    if (isFinishing() || userClosedDiagnostic) return;
+    WebView webView = getSafeWebView();
+    if (webView == null) {
+      if (showOverlayIfEmpty) {
+        showDiagnosticOverlay("WebView null (Capacitor bridge gagal inisialisasi).");
+      }
+      return;
+    }
+
+    final String js =
+        "(function(){try{"
+            + "var r=document.getElementById('root');"
+            + "var b=document.body;"
+            + "var t=b?(b.innerText||'').trim():'';"
+            + "return 'OK:'+t.length+'|R:'+(r?r.innerHTML.length:-1)+'|S:'+document.readyState+'|U:'+location.href;"
+            + "}catch(e){return 'ERR:'+String(e);}})()";
+
+    try {
+      webView.evaluateJavascript(js, value -> {
+        boolean looksEmpty = value == null
+            || "null".equals(value)
+            || value.contains("OK:0|")
+            || value.contains("|R:0|")
+            || value.contains("|R:-1|")
+            || value.contains("about:blank")
+            || value.contains("ERR:");
+
+        if (!looksEmpty) {
+          removeDiagnosticOverlay();
+          return;
+        }
+
+        if (!retriedLoadOnce) {
+          retriedLoadOnce = true;
+          try {
+            webView.loadUrl("https://localhost/");
+          } catch (Exception ignored) {
+          }
+          return;
+        }
+
+        if (showOverlayIfEmpty) {
+          showDiagnosticOverlay(buildDiagnosticReport(webView, value));
+        }
+      });
+    } catch (Exception ex) {
+      if (showOverlayIfEmpty) {
+        showDiagnosticOverlay(buildDiagnosticReport(webView, "eval-ex: " + ex.getMessage()));
+      }
+    }
+  }
+
+  private String buildDiagnosticReport(WebView webView, String jsProbe) {
+    StringBuilder sb = new StringBuilder();
+    sb.append("Perangkat: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+        .append(" (Android ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append(")\\n");
+
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        PackageInfo wvPkg = WebView.getCurrentWebViewPackage();
+        if (wvPkg != null) {
+          sb.append("WebView: ").append(wvPkg.packageName).append(" v").append(wvPkg.versionName).append("\\n");
+        }
+      }
+    } catch (Exception ignored) {
+    }
+
+    sb.append("URL WebView: ").append(webView.getUrl()).append("\\n");
+    sb.append("Ukuran WebView: ").append(webView.getWidth()).append("x").append(webView.getHeight())
+        .append(" (vis=").append(webView.getVisibility()).append(")\\n");
+
+    try {
+      InputStream is = getAssets().open("public/index.html");
+      int bytes = is.available();
+      is.close();
+      sb.append("Aset public/index.html: ADA (~").append(bytes).append(" byte)\\n");
+    } catch (Exception e) {
+      sb.append("Aset public/index.html: TIDAK DITEMUKAN (").append(e.getMessage()).append(")\\n");
+    }
+
+    sb.append("Status JS: ").append(jsProbe == null ? "null" : jsProbe).append("\\n");
+    sb.append("\\nSilakan foto layar ini jika tampilan belum muncul agar penyebab pastinya bisa langsung diperbaiki.");
+    return sb.toString();
+  }
+
+  private void removeDiagnosticOverlay() {
+    ViewGroup content = findViewById(android.R.id.content);
+    if (content == null) return;
+    View existing = content.findViewWithTag(DIAGNOSTIC_TAG);
+    if (existing != null) {
+      content.removeView(existing);
+    }
+  }
+
+  private int dp(int value) {
+    return (int) TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
+  }
+
+  private void showDiagnosticOverlay(String reportText) {
+    if (isFinishing() || userClosedDiagnostic) return;
+    ViewGroup content = findViewById(android.R.id.content);
+    if (content == null) return;
+    removeDiagnosticOverlay();
+
+    FrameLayout backdrop = new FrameLayout(this);
+    backdrop.setTag(DIAGNOSTIC_TAG);
+    backdrop.setBackgroundColor(Color.parseColor("#E6022C22"));
+    backdrop.setPadding(dp(20), dp(28), dp(20), dp(28));
+
+    LinearLayout card = new LinearLayout(this);
+    card.setOrientation(LinearLayout.VERTICAL);
+    card.setPadding(dp(20), dp(20), dp(20), dp(20));
+    GradientDrawable cardBg = new GradientDrawable();
+    cardBg.setColor(Color.parseColor("#044E3B"));
+    cardBg.setCornerRadius(dp(16));
+    cardBg.setStroke(dp(1), Color.parseColor("#D4AF37"));
+    card.setBackground(cardBg);
+
+    TextView title = new TextView(this);
+    title.setText("Luthfi Hijrah — Diagnostik Layar");
+    title.setTextColor(Color.parseColor("#FEF3C7"));
+    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+    title.setTypeface(Typeface.DEFAULT_BOLD);
+    card.addView(title);
+
+    ScrollView scroll = new ScrollView(this);
+    LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+    scrollLp.topMargin = dp(12);
+    scroll.setLayoutParams(scrollLp);
+
+    TextView body = new TextView(this);
+    body.setText(reportText);
+    body.setTextColor(Color.parseColor("#D1FAE5"));
+    body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+    body.setLineSpacing(0f, 1.25f);
+    scroll.addView(body);
+    card.addView(scroll);
+
+    LinearLayout btnRow = new LinearLayout(this);
+    btnRow.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    rowLp.topMargin = dp(16);
+    btnRow.setLayoutParams(rowLp);
+
+    Button retryBtn = new Button(this);
+    retryBtn.setText("Muat Ulang");
+    retryBtn.setAllCaps(false);
+    retryBtn.setTextColor(Color.parseColor("#022C22"));
+    GradientDrawable retryBg = new GradientDrawable();
+    retryBg.setColor(Color.parseColor("#D4AF37"));
+    retryBg.setCornerRadius(dp(10));
+    retryBtn.setBackground(retryBg);
+    LinearLayout.LayoutParams btnLp1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+    btnLp1.rightMargin = dp(8);
+    retryBtn.setLayoutParams(btnLp1);
+    retryBtn.setOnClickListener(v -> {
+      removeDiagnosticOverlay();
+      WebView wv = getSafeWebView();
+      if (wv != null) {
+        wv.clearCache(true);
+        wv.loadUrl("https://localhost/");
+      }
+      mainHandler.postDelayed(() -> probeWebView(true), 6000L);
+    });
+
+    Button closeBtn = new Button(this);
+    closeBtn.setText("Tutup");
+    closeBtn.setAllCaps(false);
+    closeBtn.setTextColor(Color.parseColor("#FEF3C7"));
+    GradientDrawable closeBg = new GradientDrawable();
+    closeBg.setColor(Color.parseColor("#065F46"));
+    closeBg.setCornerRadius(dp(10));
+    closeBg.setStroke(dp(1), Color.parseColor("#6EE7B7"));
+    closeBtn.setBackground(closeBg);
+    LinearLayout.LayoutParams btnLp2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+    closeBtn.setLayoutParams(btnLp2);
+    closeBtn.setOnClickListener(v -> {
+      userClosedDiagnostic = true;
+      removeDiagnosticOverlay();
+    });
+
+    btnRow.addView(retryBtn);
+    btnRow.addView(closeBtn);
+    card.addView(btnRow);
+
+    FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+    backdrop.addView(card, cardLp);
+    content.addView(backdrop, new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
   }
 }
 `;
@@ -147,14 +396,35 @@ const widgetReceiversXml = `
         </receiver>
 `;
 
+// 3. Patch AndroidManifest.xml with security hardening + Widget receivers
+if (manifest.includes('android:allowBackup="true"')) {
+  manifest = manifest.replace('android:allowBackup="true"', 'android:allowBackup="false"');
+}
+
+const appSecurityAttrs = [
+  { key: 'android:usesCleartextTraffic', value: 'false' },
+  { key: 'android:networkSecurityConfig', value: '@xml/network_security_config' },
+  { key: 'android:dataExtractionRules', value: '@xml/data_extraction_rules' },
+  { key: 'android:fullBackupContent', value: '@xml/backup_rules' },
+];
+for (const attr of appSecurityAttrs) {
+  if (!manifest.includes(attr.key)) {
+    manifest = manifest.replace(
+      '<application',
+      `<application\n        ${attr.key}="${attr.value}"`,
+    );
+  }
+}
+
 if (!manifest.includes('AdzanWidgetProvider')) {
   if (!manifest.includes('</application>')) {
     console.error('Could not find </application> in AndroidManifest.xml');
     process.exit(1);
   }
   manifest = manifest.replace('</application>', `${widgetReceiversXml}\n    </application>`);
-  fs.writeFileSync(manifestPath, manifest, 'utf8');
 }
+
+fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 const verifyManifest = fs.readFileSync(manifestPath, 'utf8');
 if (!verifyManifest.includes('AdzanWidgetProvider') || !verifyManifest.includes('QiblaWidgetProvider')) {
@@ -162,4 +432,64 @@ if (!verifyManifest.includes('AdzanWidgetProvider') || !verifyManifest.includes(
   process.exit(1);
 }
 
-console.log('Injected 4 native Android home screen widgets successfully.');
+// 4. Patch android/app/build.gradle for env-driven versioning, release signing & R8 shrinking
+const appGradlePath = path.join(root, 'android', 'app', 'build.gradle');
+if (fs.existsSync(appGradlePath)) {
+  let gradle = fs.readFileSync(appGradlePath, 'utf8');
+  if (!gradle.includes('LH_RELEASE_SIGNING')) {
+    gradle = gradle.replace(
+      /versionCode\s+\d+/,
+      'versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()',
+    );
+    gradle = gradle.replace(
+      /versionName\s+"[^"]+"/,
+      'versionName (System.getenv("APP_VERSION_NAME") ?: "1.0.0")',
+    );
+    const releaseSigningAndBuildTypes = `// LH_RELEASE_SIGNING
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (ksPath) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled true
+            shrinkResources true
+            debuggable false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }`;
+    const buildTypesRe = /buildTypes\s*\{\s*release\s*\{[\s\S]*?proguardFiles[^\n]*\n\s*\}\s*\}/;
+    if (!buildTypesRe.test(gradle)) {
+      console.error('Could not match buildTypes.release block in android/app/build.gradle');
+      process.exit(1);
+    }
+    gradle = gradle.replace(buildTypesRe, releaseSigningAndBuildTypes);
+    fs.writeFileSync(appGradlePath, gradle, 'utf8');
+  }
+  const verifyGradle = fs.readFileSync(appGradlePath, 'utf8');
+  if (
+    !verifyGradle.includes('LH_RELEASE_SIGNING') ||
+    !verifyGradle.includes('enableV3Signing true') ||
+    !verifyGradle.includes('shrinkResources true') ||
+    !verifyGradle.includes('debuggable false')
+  ) {
+    console.error('Gradle release signing verification failed in android/app/build.gradle');
+    process.exit(1);
+  }
+}
+
+console.log('Injected 4 native widgets, brand icons, splash, manifest hardening, ProGuard rules & release signing config.');

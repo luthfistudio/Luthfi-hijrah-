@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/adzan_alarm,@drawable/ic_stat_adzan,@drawable/splash,@drawable/widget_*,@layout/widget_*,@xml/widget_*,@xml/network_security_config,@xml/data_extraction_rules,@xml/backup_rules,@string/widget_*" />

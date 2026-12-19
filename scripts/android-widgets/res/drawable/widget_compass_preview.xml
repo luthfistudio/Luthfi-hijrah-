@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="76dp"
+    android:height="76dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- Outer dial -->
+    <path
+        android:fillColor="#044E3B"
+        android:pathData="M50,4 A46,46 0 1,1 49.99,4 Z"
+        android:strokeWidth="3.5"
+        android:strokeColor="#D4AF37" />
+    <!-- Inner subtle ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M50,14 A36,36 0 1,1 49.99,14 Z"
+        android:strokeWidth="1"
+        android:strokeColor="#40FCD34D" />
+    <!-- Cardinal ticks -->
+    <path
+        android:pathData="M50,8 L50,16 M50,84 L50,92 M8,50 L16,50 M84,50 L92,50"
+        android:strokeWidth="2.5"
+        android:strokeColor="#D4AF37"
+        android:strokeLineCap="round" />
+    <!-- Qibla needle pointing NW (295 deg) -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M50,50 L21,36 L27,45 L18,35 L33,31 Z" />
+    <path
+        android:pathData="M50,50 L23,37"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FBBF24"
+        android:strokeLineCap="round" />
+    <!-- Center hub -->
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M50,45 A5,5 0 1,1 49.99,45 Z" />
+</vector>

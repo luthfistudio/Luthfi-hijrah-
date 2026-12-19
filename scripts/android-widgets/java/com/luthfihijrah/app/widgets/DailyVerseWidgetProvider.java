@@ -15,9 +15,12 @@ public class DailyVerseWidgetProvider extends AppWidgetProvider {
 
   @Override
   public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-    IslamicWidgetHelper.scheduleDailyRefresh(context);
-    for (int appWidgetId : appWidgetIds) {
-      updateAppWidget(context, appWidgetManager, appWidgetId);
+    try {
+      IslamicWidgetHelper.scheduleDailyRefresh(context);
+      for (int appWidgetId : appWidgetIds) {
+        updateAppWidget(context, appWidgetManager, appWidgetId);
+      }
+    } catch (Exception ignored) {
     }
   }
 

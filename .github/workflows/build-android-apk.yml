@@ -37,7 +37,7 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
 
-      - name: Add Capacitor Android & Adzan alarm audio
+      - name: Add Capacitor Android, Adzan audio & harden native config
         run: |
           CAP_VER=$(node -p "require('./package.json').dependencies['@capacitor/core']")
           npm install --no-save --legacy-peer-deps "@capacitor/android@${CAP_VER}"
@@ -64,40 +64,115 @@ jobs:
           '
           npx cap sync android
           node scripts/inject-android-widgets.mjs
+          echo "=== Verifying Android web assets ==="
+          test -s android/app/src/main/assets/public/index.html
+          test -s android/app/src/main/res/raw/adzan_alarm.mp3
+          test -s android/app/proguard-rules.pro
+          ls android/app/src/main/assets/public/assets/index-*.js >/dev/null
+          ls -la android/app/src/main/res/drawable-nodpi/widget_preview_*.png
+          ls -la android/app/src/main/res/mipmap-xxxhdpi/
 
-      - name: Accept Android SDK licenses & verify SDK
+      - name: Accept Android SDK licenses
         run: |
           yes | sdkmanager --licenses >/dev/null || true
 
-      - name: Build Debug APK with Gradle
+      - name: Prepare Release Keystore (Permanent Secret or CI Ephemeral)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS_FILE="$RUNNER_TEMP/luthfi-hijrah-release.jks"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS_SECRET" ]; then
+            RESOLVED_KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+            echo "$KEYSTORE_B64" | base64 --decode > "$KS_FILE"
+            echo "SIGNING_MODE=permanent" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$RESOLVED_KEY_PASS" >> "$GITHUB_ENV"
+            echo "Using permanent release keystore from GitHub Secrets."
+          else
+            RAND_PASS="$(openssl rand -hex 20)"
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -storetype PKCS12 \
+              -alias "luthfihijrah" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$RAND_PASS" \
+              -keypass "$RAND_PASS" \
+              -dname "CN=Luthfi Hijrah, OU=Islamic App, O=Luthfi Studio, L=Jakarta, S=DKI Jakarta, C=ID"
+            echo "::add-mask::$RAND_PASS"
+            echo "SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=luthfihijrah" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "::warning::Secret keystore belum disetel. Build tetap ditandatangani dengan release keystore sementara (bukan debug key). Untuk update tanpa uninstall dan reputasi Google Play Protect yang lebih baik, tambahkan ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, dan ANDROID_KEY_PASSWORD di GitHub Secrets."
+          fi
+
+      - name: Build Signed Release APK & Play Store AAB
         working-directory: android
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease bundleRelease --stacktrace
 
-      - name: Prepare release APK file
+      - name: Verify APK Signature & Prepare Release Assets
         run: |
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/Luthfi-Hijrah-Android.apk
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$APK_SRC"
+          test -s "$AAB_SRC"
+          cp "$APK_SRC" release-assets/Luthfi-Hijrah-Android.apk
+          cp "$AAB_SRC" release-assets/Luthfi-Hijrah-PlayStore.aab
 
-      - name: Upload APK Artifact
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            echo "=== APK Signature Verification ==="
+            "$APKSIGNER" verify --verbose --print-certs release-assets/Luthfi-Hijrah-Android.apk
+          fi
+
+          sha256sum release-assets/Luthfi-Hijrah-Android.apk > release-assets/Luthfi-Hijrah-Android.apk.sha256
+          cat release-assets/Luthfi-Hijrah-Android.apk.sha256
+
+      - name: Upload APK & Play Store AAB Artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: Luthfi-Hijrah-Android-APK
-          path: release-assets/Luthfi-Hijrah-Android.apk
+          name: Luthfi-Hijrah-Android-Release-v1.0.${{ github.run_number }}
+          path: |
+            release-assets/Luthfi-Hijrah-Android.apk
+            release-assets/Luthfi-Hijrah-Android.apk.sha256
+            release-assets/Luthfi-Hijrah-PlayStore.aab
           retention-days: 30
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish Signed Release APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="latest-apk"
-          TITLE="Luthfi Hijrah Android APK"
+          VERSION="v1.0.${{ github.run_number }}"
+          TITLE="Luthfi Hijrah Android Release ($VERSION)"
           BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
-          NOTES="Build otomatis APK Android Luthfi Hijrah ($BUILD_DATE) — mencakup 4 Widget Layar Utama & Adzan Offline."
+          SHA256=$(awk '{print $1}' release-assets/Luthfi-Hijrah-Android.apk.sha256)
+          if [ "$SIGNING_MODE" = "permanent" ]; then
+            SIGN_NOTE="Ditandatangani dengan Keystore rilis permanen (aman untuk update langsung & pengajuan Google Play Protect / Play Console)."
+          else
+            SIGN_NOTE="Ditandatangani dengan Keystore rilis sementara (debuggable=false, R8 minified). Pasang GitHub Secrets keystore agar update berikutnya tidak perlu uninstall."
+          fi
+          NOTES="Build rilis otomatis Android Luthfi Hijrah $VERSION ($BUILD_DATE) — mencakup 4 Widget Layar Utama berpratinjau lengkap, ikon & splash resmi, Adzan Offline, HTTPS-only, serta file AAB siap Google Play Console.
+
+          **SHA-256 APK:** \`$SHA256\`
+          **Status Signature:** $SIGN_NOTE"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/Luthfi-Hijrah-Android.apk --clobber
+            gh release upload "$TAG" release-assets/Luthfi-Hijrah-Android.apk release-assets/Luthfi-Hijrah-Android.apk.sha256 release-assets/Luthfi-Hijrah-PlayStore.aab --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" release-assets/Luthfi-Hijrah-Android.apk --title "$TITLE" --notes "$NOTES" --latest
+            gh release create "$TAG" release-assets/Luthfi-Hijrah-Android.apk release-assets/Luthfi-Hijrah-Android.apk.sha256 release-assets/Luthfi-Hijrah-PlayStore.aab --title "$TITLE" --notes "$NOTES" --latest
           fi
