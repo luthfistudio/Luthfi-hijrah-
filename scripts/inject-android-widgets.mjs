@@ -36,28 +36,34 @@ const mainActivityPath = path.join(
 );
 const mainActivitySource = `package com.luthfihijrah.app;
 
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -69,6 +75,7 @@ import com.luthfihijrah.app.widgets.WidgetBridgePlugin;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -93,6 +100,7 @@ public class MainActivity extends BridgeActivity {
   private boolean retriedLoadOnce = false;
   private boolean userClosedDiagnostic = false;
   private boolean pageVerifiedHealthy = false;
+  private String renderMode = "HARDWARE";
   private String lastStep = "init";
   private String lastProbeValue = "(belum ada callback JS)";
   private String initWebViewUrl = "(belum dicek)";
@@ -235,6 +243,8 @@ public class MainActivity extends BridgeActivity {
         settings.setLoadsImagesAutomatically(true);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        webView.onResume();
+        webView.resumeTimers();
 
         webView.setWebViewClient(new BridgeWebViewClient(this.getBridge()) {
           @Override
@@ -330,6 +340,16 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onResume() {
     super.onResume();
+    WebView wv = getSafeWebView();
+    if (wv != null) {
+      try {
+        wv.onResume();
+        wv.resumeTimers();
+        wv.invalidate();
+        wv.requestLayout();
+      } catch (Exception ignored) {
+      }
+    }
     if (!pageVerifiedHealthy && !userClosedDiagnostic) {
       scheduleProbes();
     }
@@ -344,6 +364,12 @@ public class MainActivity extends BridgeActivity {
       if (wv != null && !retriedLoadOnce && wv.getContentHeight() == 0 && wv.getProgress() <= 10) {
         retriedLoadOnce = true;
         try {
+          wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+          renderMode = "SOFTWARE";
+          wv.onResume();
+          wv.resumeTimers();
+          wv.invalidate();
+          wv.requestLayout();
           wv.stopLoading();
           wv.loadUrl("https://localhost/");
         } catch (Exception ignored) {
@@ -446,6 +472,7 @@ public class MainActivity extends BridgeActivity {
       sb.append("WebView: NULL\\n");
     }
 
+    sb.append("RenderMode: ").append(renderMode).append("\\n");
     sb.append("PageEvt: start=").append(pageStartedCount)
         .append(", finish=").append(pageFinishedCount)
         .append(", last=").append(lastPageEvent).append("\\n");
@@ -591,20 +618,7 @@ public class MainActivity extends BridgeActivity {
       btnLp2.rightMargin = dp(6);
       testBtn.setLayoutParams(btnLp2);
       testBtn.setOnClickListener(v -> {
-        userClosedDiagnostic = true;
-        removeDiagnosticOverlay();
-        WebView wv = getSafeWebView();
-        if (wv != null) {
-          wv.stopLoading();
-          String html =
-              "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
-                  + "<body style='margin:0;background:#044E3B;color:#FEF3C7;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center'>"
-                  + "<div style='border:1px solid #D4AF37;border-radius:16px;padding:24px;background:#022C22'>"
-                  + "<h2 style='margin:0 0 8px;color:#FDE68A'>WebView Normal!</h2>"
-                  + "<p style='margin:0;color:#D1FAE5;font-size:14px'>Engine Chromium berjalan baik. Kendala ada di pemuatan aset lokal https://localhost/.</p>"
-                  + "</div></body></html>";
-          wv.loadDataWithBaseURL("https://localhost/", html, "text/html", "UTF-8", null);
-        }
+        openFreshWebViewSelfTest();
       });
 
       Button closeBtn = new Button(this);
@@ -628,11 +642,181 @@ public class MainActivity extends BridgeActivity {
       btnRow.addView(closeBtn);
       card.addView(btnRow);
 
+      Button wvSettingsBtn = new Button(this);
+      wvSettingsBtn.setText("Buka Info Android System WebView");
+      wvSettingsBtn.setAllCaps(false);
+      wvSettingsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+      wvSettingsBtn.setTextColor(Color.parseColor("#D1FAE5"));
+      GradientDrawable wvBg = new GradientDrawable();
+      wvBg.setColor(Color.parseColor("#022C22"));
+      wvBg.setCornerRadius(dp(10));
+      wvBg.setStroke(dp(1), Color.parseColor("#6EE7B7"));
+      wvSettingsBtn.setBackground(wvBg);
+      LinearLayout.LayoutParams wvBtnLp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+      wvBtnLp.topMargin = dp(8);
+      wvSettingsBtn.setLayoutParams(wvBtnLp);
+      wvSettingsBtn.setOnClickListener(v -> openWebViewAppInfo());
+      card.addView(wvSettingsBtn);
+
       FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
       backdrop.addView(card, cardLp);
       content.addView(backdrop, new FrameLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    });
+  }
+
+  private void openWebViewAppInfo() {
+    String pkgName = "com.google.android.webview";
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        PackageInfo wvPkg = WebView.getCurrentWebViewPackage();
+        if (wvPkg != null && wvPkg.packageName != null) {
+          pkgName = wvPkg.packageName;
+        }
+      }
+      Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+      intent.setData(Uri.parse("package:" + pkgName));
+      startActivity(intent);
+    } catch (Exception ignored) {
+    }
+  }
+
+  private void openFreshWebViewSelfTest() {
+    runOnUiThread(() -> {
+      if (isFinishing() || isDestroyed()) return;
+      ViewGroup content = getOverlayRoot();
+      if (content == null) return;
+      View existing = content.findViewWithTag(DIAGNOSTIC_TAG);
+      if (existing != null) {
+        content.removeView(existing);
+      }
+
+      LinearLayout wrapper = new LinearLayout(this);
+      wrapper.setTag(DIAGNOSTIC_TAG);
+      wrapper.setOrientation(LinearLayout.VERTICAL);
+      wrapper.setBackgroundColor(Color.parseColor("#022C22"));
+      wrapper.setPadding(dp(12), dp(36), dp(12), dp(16));
+
+      TextView statusBar = new TextView(this);
+      statusBar.setText("Tes WebView Baru (SOFTWARE + Base64): memulai...");
+      statusBar.setTextColor(Color.parseColor("#FDE68A"));
+      statusBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+      statusBar.setPadding(dp(8), dp(8), dp(8), dp(8));
+      wrapper.addView(statusBar, new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+      final WebView[] holder = new WebView[1];
+      final int[] stats = new int[3]; // start, finish, progress
+      final String[] lastErr = new String[]{"-"};
+
+      WebView testWv = new WebView(this);
+      holder[0] = testWv;
+      testWv.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+      testWv.setBackgroundColor(Color.parseColor("#044E3B"));
+      WebSettings s = testWv.getSettings();
+      s.setJavaScriptEnabled(true);
+      s.setDomStorageEnabled(true);
+      testWv.onResume();
+      testWv.resumeTimers();
+
+      Runnable updateStatus = () -> runOnUiThread(() ->
+          statusBar.setText("Tes WebView Baru: start=" + stats[0]
+              + " finish=" + stats[1] + " prog=" + stats[2] + "% err=" + lastErr[0]));
+
+      testWv.setWebChromeClient(new WebChromeClient() {
+        @Override
+        public void onProgressChanged(WebView view, int newProgress) {
+          stats[2] = newProgress;
+          updateStatus.run();
+        }
+      });
+      testWv.setWebViewClient(new WebViewClient() {
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+          stats[0]++;
+          updateStatus.run();
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+          stats[1]++;
+          updateStatus.run();
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+          lastErr[0] = error != null ? (error.getErrorCode() + " " + error.getDescription()) : "err";
+          updateStatus.run();
+        }
+      });
+
+      LinearLayout.LayoutParams wvLp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+      wvLp.topMargin = dp(8);
+      wrapper.addView(testWv, wvLp);
+
+      LinearLayout bottomRow = new LinearLayout(this);
+      bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+      LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      brLp.topMargin = dp(10);
+      bottomRow.setLayoutParams(brLp);
+
+      Button backBtn = new Button(this);
+      backBtn.setText("Kembali ke Diagnostik");
+      backBtn.setAllCaps(false);
+      backBtn.setTextColor(Color.parseColor("#022C22"));
+      GradientDrawable backBg = new GradientDrawable();
+      backBg.setColor(Color.parseColor("#D4AF37"));
+      backBg.setCornerRadius(dp(10));
+      backBtn.setBackground(backBg);
+      LinearLayout.LayoutParams bLp1 = new LinearLayout.LayoutParams(0, dp(42), 1f);
+      bLp1.rightMargin = dp(6);
+      backBtn.setLayoutParams(bLp1);
+      backBtn.setOnClickListener(bv -> {
+        try {
+          if (holder[0] != null) {
+            holder[0].stopLoading();
+            holder[0].destroy();
+          }
+        } catch (Exception ignored) {
+        }
+        content.removeView(wrapper);
+        showDiagnosticOverlay(buildDiagnosticReport(getSafeWebView(), lastProbeValue));
+      });
+
+      Button infoBtn = new Button(this);
+      infoBtn.setText("Info WebView");
+      infoBtn.setAllCaps(false);
+      infoBtn.setTextColor(Color.parseColor("#FEF3C7"));
+      GradientDrawable iBg = new GradientDrawable();
+      iBg.setColor(Color.parseColor("#065F46"));
+      iBg.setCornerRadius(dp(10));
+      iBg.setStroke(dp(1), Color.parseColor("#6EE7B7"));
+      infoBtn.setBackground(iBg);
+      infoBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 0.7f));
+      infoBtn.setOnClickListener(iv -> openWebViewAppInfo());
+
+      bottomRow.addView(backBtn);
+      bottomRow.addView(infoBtn);
+      wrapper.addView(bottomRow);
+
+      content.addView(wrapper, new FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+      String testHtml =
+          "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+              + "<body style='margin:0;background:#044E3B;color:#FEF3C7;font-family:system-ui,sans-serif;padding:32px;text-align:center'>"
+              + "<div style='border:2px solid #D4AF37;border-radius:16px;padding:24px;background:#022C22'>"
+              + "<h2 style='margin:0 0 10px;color:#FDE68A'>WebView Normal!</h2>"
+              + "<p id='jschk' style='margin:0;color:#D1FAE5;font-size:15px'>JS belum jalan...</p>"
+              + "</div>"
+              + "<script>document.getElementById('jschk').textContent='JavaScript Aktif & Berjalan!';</script>"
+              + "</body></html>";
+      String b64 = Base64.encodeToString(testHtml.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+      testWv.loadData(b64, "text/html", "base64");
     });
   }
 }
