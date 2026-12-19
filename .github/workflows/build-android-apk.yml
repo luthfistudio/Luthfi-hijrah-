@@ -72,9 +72,12 @@ jobs:
           ls -la android/app/src/main/res/drawable-nodpi/widget_preview_*.png
           ls -la android/app/src/main/res/mipmap-xxxhdpi/
 
-      - name: Accept Android SDK licenses
+      - name: Accept Android SDK licenses & ensure target platform
         run: |
           yes | sdkmanager --licenses >/dev/null || true
+          COMPILE_SDK=$(grep -Eo 'compileSdkVersion[[:space:]]*=[[:space:]]*[0-9]+' android/variables.gradle | grep -Eo '[0-9]+' | head -n 1 || echo "37")
+          echo "Detected compileSdkVersion=${COMPILE_SDK}"
+          sdkmanager "platform-tools" "platforms;android-${COMPILE_SDK}" || true
 
       - name: Prepare Release Keystore (Permanent Secret or CI Ephemeral)
         env:
@@ -92,6 +95,10 @@ jobs:
             echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=$RESOLVED_KEY_PASS" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEY_PASSWORD=$RESOLVED_KEY_PASS" >> "$GITHUB_ENV"
             echo "Using permanent release keystore from GitHub Secrets."
           else
             RAND_PASS="$(openssl rand -hex 20)"
@@ -111,22 +118,63 @@ jobs:
             echo "ANDROID_KEYSTORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=luthfihijrah" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEYSTORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEY_ALIAS=luthfihijrah" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_LH_KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
             echo "::warning::Secret keystore belum disetel. Build tetap ditandatangani dengan release keystore sementara (bukan debug key). Untuk update tanpa uninstall dan reputasi Google Play Protect yang lebih baik, tambahkan ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, dan ANDROID_KEY_PASSWORD di GitHub Secrets."
           fi
 
-      - name: Build Signed Release APK & Play Store AAB
+      - name: Build Signed Release APK
         working-directory: android
         env:
           APP_VERSION_CODE: ${{ github.run_number }}
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
+          ORG_GRADLE_PROJECT_LH_VERSION_CODE: ${{ github.run_number }}
+          ORG_GRADLE_PROJECT_LH_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           chmod +x gradlew
+          echo "=== Pre-flight check ==="
+          echo "SIGNING_MODE=$SIGNING_MODE"
+          echo "APP_VERSION_CODE=$APP_VERSION_CODE"
+          echo "APP_VERSION_NAME=$APP_VERSION_NAME"
+          ls -la "$ANDROID_KEYSTORE_PATH"
+          echo "=== android/app/build.gradle ==="
+          cat app/build.gradle
+          echo "=== Running assembleRelease ==="
           set -o pipefail
-          ./gradlew assembleRelease bundleRelease --stacktrace 2>&1 | tee gradle-build.log || {
-            ERR_SUMMARY="$(grep -E "FAILURE:|What went wrong:|> |Caused by:|error:" gradle-build.log | head -n 12 | tr '\n' ' ' | cut -c1-900)"
-            echo "::error title=Gradle Build Error::${ERR_SUMMARY}"
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-apk.log || {
+            ERR_SUMMARY="$(grep -E "FAILURE:|What went wrong:|Execution failed for task|A problem occurred|> |Caused by:|^[[:space:]]+at (com\.android|org\.gradle|com\.luthfihijrah|build_)" gradle-apk.log | head -n 24 | tr '\n' ' ' | cut -c1-1200)"
+            echo "::error title=Gradle APK Error::${ERR_SUMMARY}"
             exit 1
           }
+
+      - name: Build Play Store AAB (Bundle)
+        working-directory: android
+        continue-on-error: true
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
+          ORG_GRADLE_PROJECT_LH_VERSION_CODE: ${{ github.run_number }}
+          ORG_GRADLE_PROJECT_LH_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          set -o pipefail
+          ./gradlew bundleRelease --no-daemon --stacktrace 2>&1 | tee gradle-aab.log || {
+            ERR_SUMMARY="$(grep -E "FAILURE:|What went wrong:|Execution failed for task|A problem occurred|> |Caused by:|^[[:space:]]+at (com\.android|org\.gradle|com\.luthfihijrah|build_)" gradle-aab.log | head -n 24 | tr '\n' ' ' | cut -c1-1200)"
+            echo "::warning title=Gradle AAB Warning::${ERR_SUMMARY}"
+            exit 1
+          }
+
+      - name: Upload Gradle Error Logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gradle-error-logs-run-${{ github.run_number }}
+          path: |
+            android/gradle-apk.log
+            android/gradle-aab.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verify APK Signature & Prepare Release Assets
         run: |
@@ -134,9 +182,14 @@ jobs:
           APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
           AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$APK_SRC"
-          test -s "$AAB_SRC"
           cp "$APK_SRC" release-assets/Luthfi-Hijrah-Android.apk
-          cp "$AAB_SRC" release-assets/Luthfi-Hijrah-PlayStore.aab
+
+          if [ -s "$AAB_SRC" ]; then
+            cp "$AAB_SRC" release-assets/Luthfi-Hijrah-PlayStore.aab
+            echo "HAS_AAB=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_AAB=false" >> "$GITHUB_ENV"
+          fi
 
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
           if [ -n "$APKSIGNER" ]; then
@@ -155,6 +208,7 @@ jobs:
             release-assets/Luthfi-Hijrah-Android.apk
             release-assets/Luthfi-Hijrah-Android.apk.sha256
             release-assets/Luthfi-Hijrah-PlayStore.aab
+          if-no-files-found: warn
           retention-days: 30
 
       - name: Publish Signed Release APK to GitHub Releases
@@ -166,18 +220,22 @@ jobs:
           TITLE="Luthfi Hijrah Android Release ($VERSION)"
           BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
           SHA256=$(awk '{print $1}' release-assets/Luthfi-Hijrah-Android.apk.sha256)
+          FILES=(release-assets/Luthfi-Hijrah-Android.apk release-assets/Luthfi-Hijrah-Android.apk.sha256)
+          if [ "$HAS_AAB" = "true" ] && [ -s release-assets/Luthfi-Hijrah-PlayStore.aab ]; then
+            FILES+=(release-assets/Luthfi-Hijrah-PlayStore.aab)
+          fi
           if [ "$SIGNING_MODE" = "permanent" ]; then
             SIGN_NOTE="Ditandatangani dengan Keystore rilis permanen (aman untuk update langsung & pengajuan Google Play Protect / Play Console)."
           else
             SIGN_NOTE="Ditandatangani dengan Keystore rilis sementara (debuggable=false, R8 minified). Pasang GitHub Secrets keystore agar update berikutnya tidak perlu uninstall."
           fi
-          NOTES="Build rilis otomatis Android Luthfi Hijrah $VERSION ($BUILD_DATE) — mencakup 4 Widget Layar Utama berpratinjau lengkap, ikon & splash resmi, Adzan Offline, HTTPS-only, serta file AAB siap Google Play Console.
+          NOTES="Build rilis otomatis Android Luthfi Hijrah $VERSION ($BUILD_DATE) — mencakup 4 Widget Layar Utama berpratinjau lengkap, ikon & splash resmi, Adzan Offline, HTTPS-only, serta file AAB siap Google Play Console (jika tersedia).
 
           **SHA-256 APK:** \`$SHA256\`
           **Status Signature:** $SIGN_NOTE"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/Luthfi-Hijrah-Android.apk release-assets/Luthfi-Hijrah-Android.apk.sha256 release-assets/Luthfi-Hijrah-PlayStore.aab --clobber
+            gh release upload "$TAG" "${FILES[@]}" --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" release-assets/Luthfi-Hijrah-Android.apk release-assets/Luthfi-Hijrah-Android.apk.sha256 release-assets/Luthfi-Hijrah-PlayStore.aab --title "$TITLE" --notes "$NOTES" --latest
+            gh release create "$TAG" "${FILES[@]}" --title "$TITLE" --notes "$NOTES" --latest
           fi

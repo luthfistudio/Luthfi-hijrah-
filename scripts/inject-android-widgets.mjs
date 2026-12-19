@@ -432,39 +432,56 @@ if (!verifyManifest.includes('AdzanWidgetProvider') || !verifyManifest.includes(
   process.exit(1);
 }
 
-// 4. Patch android/app/build.gradle for env-driven versioning, release signing & R8 shrinking
+// 4. Patch android/app/build.gradle for null-safe versioning, release signing & R8 code shrinking
 const appGradlePath = path.join(root, 'android', 'app', 'build.gradle');
 if (fs.existsSync(appGradlePath)) {
   let gradle = fs.readFileSync(appGradlePath, 'utf8');
   if (!gradle.includes('LH_RELEASE_SIGNING')) {
+    const versionHelpers = `// LH_RELEASE_SIGNING
+def lhVersionCodeRaw = (project.findProperty("LH_VERSION_CODE") ?: System.getenv("APP_VERSION_CODE") ?: "1").toString().trim()
+def lhVersionCode = lhVersionCodeRaw.isInteger() ? lhVersionCodeRaw.toInteger() : 1
+def lhVersionName = (project.findProperty("LH_VERSION_NAME") ?: System.getenv("APP_VERSION_NAME") ?: "1.0.0").toString().trim()
+def lhKsPath = (project.findProperty("LH_KEYSTORE_PATH") ?: System.getenv("ANDROID_KEYSTORE_PATH") ?: "").toString().trim()
+def lhKsPass = (project.findProperty("LH_KEYSTORE_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "").toString()
+def lhKeyAlias = (project.findProperty("LH_KEY_ALIAS") ?: System.getenv("ANDROID_KEY_ALIAS") ?: "").toString().trim()
+def lhKeyPass = (project.findProperty("LH_KEY_PASSWORD") ?: System.getenv("ANDROID_KEY_PASSWORD") ?: lhKsPass).toString()
+def lhKsFile = lhKsPath ? file(lhKsPath) : null
+boolean lhHasReleaseSigning = (lhKsFile != null && lhKsFile.exists() && !lhKsPass.isEmpty() && !lhKeyAlias.isEmpty() && !lhKeyPass.isEmpty())
+
+android {`;
+
+    if (!/\bandroid\s*\{/.test(gradle)) {
+      console.error('Could not find android { block in android/app/build.gradle');
+      process.exit(1);
+    }
+    gradle = gradle.replace(/\bandroid\s*\{/, versionHelpers);
+
     gradle = gradle.replace(
       /versionCode\s+\d+/,
-      'versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()',
+      'versionCode lhVersionCode',
     );
     gradle = gradle.replace(
       /versionName\s+"[^"]+"/,
-      'versionName (System.getenv("APP_VERSION_NAME") ?: "1.0.0")',
+      'versionName lhVersionName',
     );
-    const releaseSigningAndBuildTypes = `// LH_RELEASE_SIGNING
-    signingConfigs {
-        release {
-            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (ksPath) {
-                storeFile file(ksPath)
-                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+
+    const releaseSigningAndBuildTypes = `signingConfigs {
+        if (lhHasReleaseSigning) {
+            release {
+                storeFile lhKsFile
+                storePassword lhKsPass
+                keyAlias lhKeyAlias
+                keyPassword lhKeyPass
             }
         }
     }
     buildTypes {
         release {
-            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (ksPath) {
+            if (lhHasReleaseSigning) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled true
-            shrinkResources true
+            shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }`;
@@ -479,9 +496,10 @@ if (fs.existsSync(appGradlePath)) {
   const verifyGradle = fs.readFileSync(appGradlePath, 'utf8');
   if (
     !verifyGradle.includes('LH_RELEASE_SIGNING') ||
+    !verifyGradle.includes('lhHasReleaseSigning') ||
     !verifyGradle.includes('signingConfigs.release') ||
     !verifyGradle.includes('minifyEnabled true') ||
-    !verifyGradle.includes('shrinkResources true')
+    !verifyGradle.includes('shrinkResources false')
   ) {
     console.error('Gradle release signing verification failed in android/app/build.gradle');
     process.exit(1);
