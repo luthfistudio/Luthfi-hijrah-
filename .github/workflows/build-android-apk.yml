@@ -121,7 +121,12 @@ jobs:
           APP_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --stacktrace
+          set -o pipefail
+          ./gradlew assembleRelease bundleRelease --stacktrace 2>&1 | tee gradle-build.log || {
+            ERR_SUMMARY="$(grep -E "FAILURE:|What went wrong:|> |Caused by:|error:" gradle-build.log | head -n 12 | tr '\n' ' ' | cut -c1-900)"
+            echo "::error title=Gradle Build Error::${ERR_SUMMARY}"
+            exit 1
+          }
 
       - name: Verify APK Signature & Prepare Release Assets
         run: |

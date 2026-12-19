@@ -454,9 +454,6 @@ if (fs.existsSync(appGradlePath)) {
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias System.getenv("ANDROID_KEY_ALIAS")
                 keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-                enableV1Signing true
-                enableV2Signing true
-                enableV3Signing true
             }
         }
     }
@@ -468,7 +465,6 @@ if (fs.existsSync(appGradlePath)) {
             }
             minifyEnabled true
             shrinkResources true
-            debuggable false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }`;
@@ -483,9 +479,9 @@ if (fs.existsSync(appGradlePath)) {
   const verifyGradle = fs.readFileSync(appGradlePath, 'utf8');
   if (
     !verifyGradle.includes('LH_RELEASE_SIGNING') ||
-    !verifyGradle.includes('enableV3Signing true') ||
-    !verifyGradle.includes('shrinkResources true') ||
-    !verifyGradle.includes('debuggable false')
+    !verifyGradle.includes('signingConfigs.release') ||
+    !verifyGradle.includes('minifyEnabled true') ||
+    !verifyGradle.includes('shrinkResources true')
   ) {
     console.error('Gradle release signing verification failed in android/app/build.gradle');
     process.exit(1);
