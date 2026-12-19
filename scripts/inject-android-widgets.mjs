@@ -36,13 +36,13 @@ const mainActivityPath = path.join(
 );
 const mainActivitySource = `package com.luthfihijrah.app;
 
-import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -51,6 +51,11 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -59,21 +64,59 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 import com.luthfihijrah.app.widgets.WidgetBridgePlugin;
 import java.io.InputStream;
 
 public class MainActivity extends BridgeActivity {
-  private static final String META_PREFS = "luthfi_hijrah_meta";
-  private static final String KEY_LAST_UPDATE = "apk_last_update_time";
   private static final String DIAGNOSTIC_TAG = "lh_native_diagnostic_overlay";
 
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private final Object diagLock = new Object();
+  private final String[] recentIntercepts = new String[3];
+  private int interceptIdx = 0;
+  private volatile int interceptCount = 0;
+  private volatile int pageStartedCount = 0;
+  private volatile int pageFinishedCount = 0;
+  private volatile String lastPageEvent = "(belum ada)";
+  private volatile String lastNavError = "-";
+  private volatile String lastHttpError = "-";
+  private volatile String lastSslError = "-";
+  private volatile String lastRenderGone = "-";
+
   private boolean retriedLoadOnce = false;
   private boolean userClosedDiagnostic = false;
   private boolean pageVerifiedHealthy = false;
   private String lastStep = "init";
   private String lastProbeValue = "(belum ada callback JS)";
   private String initWebViewUrl = "(belum dicek)";
+
+  private void recordIntercept(String url, String status) {
+    String shortUrl = url;
+    if (shortUrl != null && shortUrl.length() > 48) {
+      shortUrl = shortUrl.substring(0, 48) + "...";
+    }
+    synchronized (diagLock) {
+      recentIntercepts[interceptIdx % recentIntercepts.length] = shortUrl + " => " + status;
+      interceptIdx++;
+      interceptCount++;
+    }
+  }
+
+  private String formatRecentIntercepts() {
+    StringBuilder out = new StringBuilder();
+    synchronized (diagLock) {
+      out.append(interceptCount).append(" req");
+      int total = Math.min(interceptCount, recentIntercepts.length);
+      for (int i = 0; i < total; i++) {
+        int pos = (interceptIdx - total + i + recentIntercepts.length) % recentIntercepts.length;
+        if (recentIntercepts[pos] != null) {
+          out.append("\\n  - ").append(recentIntercepts[pos]);
+        }
+      }
+    }
+    return out.toString();
+  }
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -89,7 +132,7 @@ public class MainActivity extends BridgeActivity {
 
     try {
       WebView webView = getSafeWebView();
-      if (webView != null) {
+      if (webView != null && this.getBridge() != null) {
         lastStep = "webview_found";
         initWebViewUrl = String.valueOf(webView.getUrl());
         boolean isDebuggable =
@@ -104,15 +147,77 @@ public class MainActivity extends BridgeActivity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setMediaPlaybackRequiresUserGesture(false);
 
-        PackageInfo pkg = getPackageManager().getPackageInfo(getPackageName(), 0);
-        SharedPreferences prefs = getSharedPreferences(META_PREFS, Context.MODE_PRIVATE);
-        long lastSeenUpdate = prefs.getLong(KEY_LAST_UPDATE, -1L);
-        if (lastSeenUpdate != pkg.lastUpdateTime) {
-          webView.clearCache(true);
-          prefs.edit().putLong(KEY_LAST_UPDATE, pkg.lastUpdateTime).apply();
-        }
+        webView.setWebViewClient(new BridgeWebViewClient(this.getBridge()) {
+          @Override
+          public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "null";
+            try {
+              WebResourceResponse resp = super.shouldInterceptRequest(view, request);
+              String info = resp == null ? "NULL" : (resp.getMimeType() + " #" + resp.getStatusCode());
+              recordIntercept(url, info);
+              return resp;
+            } catch (Throwable t) {
+              recordIntercept(url, "ERR:" + t.getClass().getSimpleName() + ":" + t.getMessage());
+              throw t;
+            }
+          }
+
+          @Override
+          public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            pageStartedCount++;
+            lastPageEvent = "started:" + url;
+            super.onPageStarted(view, url, favicon);
+          }
+
+          @Override
+          public void onPageFinished(WebView view, String url) {
+            pageFinishedCount++;
+            lastPageEvent = "finished:" + url;
+            super.onPageFinished(view, url);
+          }
+
+          @Override
+          public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            String reqUrl = request != null && request.getUrl() != null ? request.getUrl().toString() : "?";
+            String desc = error != null ? (error.getErrorCode() + " " + error.getDescription()) : "unknown";
+            lastNavError = desc + " @ " + reqUrl;
+            super.onReceivedError(view, request, error);
+          }
+
+          @Override
+          public void onReceivedHttpError(
+              WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+            String reqUrl = request != null && request.getUrl() != null ? request.getUrl().toString() : "?";
+            int code = errorResponse != null ? errorResponse.getStatusCode() : -1;
+            lastHttpError = code + " @ " + reqUrl;
+            super.onReceivedHttpError(view, request, errorResponse);
+          }
+
+          @Override
+          public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            String errUrl = error != null ? error.getUrl() : "?";
+            int primary = error != null ? error.getPrimaryError() : -1;
+            lastSslError = primary + " @ " + errUrl;
+            super.onReceivedSslError(view, handler, error);
+          }
+
+          @Override
+          public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (detail != null) {
+              lastRenderGone =
+                  "crash=" + detail.didCrash() + " prio=" + detail.rendererPriorityAtExit();
+            } else {
+              lastRenderGone = "gone(null)";
+            }
+            return super.onRenderProcessGone(view, detail);
+          }
+        });
+
         lastStep = "onCreate_done";
       } else {
         lastStep = "webview_null";
@@ -135,7 +240,19 @@ public class MainActivity extends BridgeActivity {
   private void scheduleProbes() {
     mainHandler.removeCallbacksAndMessages(null);
     mainHandler.postDelayed(() -> probeWebView(), 1500L);
-    mainHandler.postDelayed(() -> probeWebView(), 3000L);
+    mainHandler.postDelayed(() -> {
+      if (isFinishing() || isDestroyed() || userClosedDiagnostic || pageVerifiedHealthy) return;
+      WebView wv = getSafeWebView();
+      if (wv != null && !retriedLoadOnce && wv.getContentHeight() == 0 && wv.getProgress() <= 10) {
+        retriedLoadOnce = true;
+        try {
+          wv.stopLoading();
+          wv.loadUrl("https://localhost/");
+        } catch (Exception ignored) {
+        }
+      }
+      probeWebView();
+    }, 3000L);
     mainHandler.postDelayed(() -> {
       if (!isFinishing() && !isDestroyed() && !userClosedDiagnostic && !pageVerifiedHealthy) {
         WebView wv = getSafeWebView();
@@ -144,7 +261,7 @@ public class MainActivity extends BridgeActivity {
         }
         showDiagnosticOverlay(buildDiagnosticReport(wv, lastProbeValue));
       }
-    }, 5000L);
+    }, 6000L);
   }
 
   @Override
@@ -158,7 +275,7 @@ public class MainActivity extends BridgeActivity {
   }
 
   private void probeWebView() {
-    if (isFinishing() || userClosedDiagnostic) return;
+    if (isFinishing() || isDestroyed() || userClosedDiagnostic) return;
     WebView webView = getSafeWebView();
     if (webView == null) {
       lastProbeValue = "webview_null";
@@ -192,15 +309,6 @@ public class MainActivity extends BridgeActivity {
         if (!looksEmpty && !stuckOnSplash && !hasError) {
           pageVerifiedHealthy = true;
           removeDiagnosticOverlay();
-          return;
-        }
-
-        if (!retriedLoadOnce && looksEmpty) {
-          retriedLoadOnce = true;
-          try {
-            webView.loadUrl("https://localhost/");
-          } catch (Exception ignored) {
-          }
         }
       });
     } catch (Exception ex) {
@@ -216,7 +324,6 @@ public class MainActivity extends BridgeActivity {
     } catch (Exception ignored) {
     }
     sb.append("Step onCreate: ").append(lastStep).append("\\n");
-    sb.append("URL Awal: ").append(initWebViewUrl).append("\\n");
     sb.append("Perangkat: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
         .append(" (Android ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append(")\\n");
 
@@ -231,30 +338,39 @@ public class MainActivity extends BridgeActivity {
     }
 
     if (webView != null) {
-      sb.append("URL WebView: ").append(webView.getUrl()).append("\\n");
+      sb.append("URL Awal / Kini: ").append(initWebViewUrl).append(" -> ").append(webView.getUrl()).append("\\n");
       sb.append("Judul/Progres: ").append(webView.getTitle()).append(" / ")
           .append(webView.getProgress()).append("%\\n");
-      sb.append("Ukuran WebView: ").append(webView.getWidth()).append("x").append(webView.getHeight())
+      sb.append("Ukuran: ").append(webView.getWidth()).append("x").append(webView.getHeight())
           .append(" (contentH=").append(webView.getContentHeight())
           .append(", vis=").append(webView.getVisibility()).append(")\\n");
     } else {
       sb.append("WebView: NULL\\n");
     }
 
+    sb.append("PageEvt: start=").append(pageStartedCount)
+        .append(", finish=").append(pageFinishedCount)
+        .append(", last=").append(lastPageEvent).append("\\n");
+    sb.append("Intercept: ").append(formatRecentIntercepts()).append("\\n");
+    sb.append("NavErr: ").append(lastNavError).append("\\n");
+    sb.append("HttpErr: ").append(lastHttpError).append("\\n");
+    sb.append("SslErr: ").append(lastSslError).append("\\n");
+    sb.append("RenderGone: ").append(lastRenderGone).append("\\n");
+
     try {
       InputStream is = getAssets().open("public/index.html");
       int bytes = is.available();
       is.close();
-      sb.append("Aset public/index.html: ADA (~").append(bytes).append(" byte)\\n");
+      sb.append("Aset index.html: ADA (~").append(bytes).append(" byte)\\n");
     } catch (Exception e) {
-      sb.append("Aset public/index.html: TIDAK DITEMUKAN (").append(e.getMessage()).append(")\\n");
+      sb.append("Aset index.html: TIDAK DITEMUKAN (").append(e.getMessage()).append(")\\n");
     }
 
     try {
       String[] assets = getAssets().list("public/assets");
-      sb.append("Jumlah file public/assets: ").append(assets == null ? -1 : assets.length).append("\\n");
+      sb.append("File public/assets: ").append(assets == null ? -1 : assets.length).append("\\n");
     } catch (Exception e) {
-      sb.append("List public/assets error: ").append(e.getMessage()).append("\\n");
+      sb.append("List assets err: ").append(e.getMessage()).append("\\n");
     }
 
     sb.append("Status JS: ").append(jsProbe == null ? "null" : jsProbe).append("\\n");
@@ -296,97 +412,127 @@ public class MainActivity extends BridgeActivity {
         content.removeView(existing);
       }
 
-    FrameLayout backdrop = new FrameLayout(this);
-    backdrop.setTag(DIAGNOSTIC_TAG);
-    backdrop.setBackgroundColor(Color.parseColor("#E6022C22"));
-    backdrop.setPadding(dp(20), dp(28), dp(20), dp(28));
+      FrameLayout backdrop = new FrameLayout(this);
+      backdrop.setTag(DIAGNOSTIC_TAG);
+      backdrop.setBackgroundColor(Color.parseColor("#E6022C22"));
+      backdrop.setPadding(dp(16), dp(24), dp(16), dp(24));
 
-    LinearLayout card = new LinearLayout(this);
-    card.setOrientation(LinearLayout.VERTICAL);
-    card.setPadding(dp(20), dp(20), dp(20), dp(20));
-    GradientDrawable cardBg = new GradientDrawable();
-    cardBg.setColor(Color.parseColor("#044E3B"));
-    cardBg.setCornerRadius(dp(16));
-    cardBg.setStroke(dp(1), Color.parseColor("#D4AF37"));
-    card.setBackground(cardBg);
+      LinearLayout card = new LinearLayout(this);
+      card.setOrientation(LinearLayout.VERTICAL);
+      card.setPadding(dp(18), dp(18), dp(18), dp(18));
+      GradientDrawable cardBg = new GradientDrawable();
+      cardBg.setColor(Color.parseColor("#044E3B"));
+      cardBg.setCornerRadius(dp(16));
+      cardBg.setStroke(dp(1), Color.parseColor("#D4AF37"));
+      card.setBackground(cardBg);
 
-    TextView title = new TextView(this);
-    title.setText("Luthfi Hijrah — Diagnostik Layar");
-    title.setTextColor(Color.parseColor("#FEF3C7"));
-    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-    title.setTypeface(Typeface.DEFAULT_BOLD);
-    card.addView(title);
+      TextView title = new TextView(this);
+      title.setText("Luthfi Hijrah — Diagnostik Layar");
+      title.setTextColor(Color.parseColor("#FEF3C7"));
+      title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+      title.setTypeface(Typeface.DEFAULT_BOLD);
+      card.addView(title);
 
-    ScrollView scroll = new ScrollView(this);
-    LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-    scrollLp.topMargin = dp(12);
-    scroll.setLayoutParams(scrollLp);
+      ScrollView scroll = new ScrollView(this);
+      LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+      scrollLp.topMargin = dp(10);
+      scroll.setLayoutParams(scrollLp);
 
-    TextView body = new TextView(this);
-    body.setText(reportText);
-    body.setTextColor(Color.parseColor("#D1FAE5"));
-    body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-    body.setLineSpacing(0f, 1.25f);
-    scroll.addView(body);
-    card.addView(scroll);
+      TextView body = new TextView(this);
+      body.setText(reportText);
+      body.setTextColor(Color.parseColor("#D1FAE5"));
+      body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+      body.setLineSpacing(0f, 1.22f);
+      scroll.addView(body);
+      card.addView(scroll);
 
-    LinearLayout btnRow = new LinearLayout(this);
-    btnRow.setOrientation(LinearLayout.HORIZONTAL);
-    LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    rowLp.topMargin = dp(16);
-    btnRow.setLayoutParams(rowLp);
+      LinearLayout btnRow = new LinearLayout(this);
+      btnRow.setOrientation(LinearLayout.HORIZONTAL);
+      LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      rowLp.topMargin = dp(14);
+      btnRow.setLayoutParams(rowLp);
 
-    Button retryBtn = new Button(this);
-    retryBtn.setText("Muat Ulang");
-    retryBtn.setAllCaps(false);
-    retryBtn.setTextColor(Color.parseColor("#022C22"));
-    GradientDrawable retryBg = new GradientDrawable();
-    retryBg.setColor(Color.parseColor("#D4AF37"));
-    retryBg.setCornerRadius(dp(10));
-    retryBtn.setBackground(retryBg);
-    LinearLayout.LayoutParams btnLp1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
-    btnLp1.rightMargin = dp(8);
-    retryBtn.setLayoutParams(btnLp1);
-    retryBtn.setOnClickListener(v -> {
-      pageVerifiedHealthy = false;
-      retriedLoadOnce = false;
-      lastProbeValue = "(memuat ulang...)";
-      removeDiagnosticOverlay();
-      WebView wv = getSafeWebView();
-      if (wv != null) {
-        wv.clearCache(true);
-        wv.loadUrl("https://localhost/");
-      }
-      scheduleProbes();
-    });
+      Button retryBtn = new Button(this);
+      retryBtn.setText("Muat Ulang");
+      retryBtn.setAllCaps(false);
+      retryBtn.setTextColor(Color.parseColor("#022C22"));
+      GradientDrawable retryBg = new GradientDrawable();
+      retryBg.setColor(Color.parseColor("#D4AF37"));
+      retryBg.setCornerRadius(dp(10));
+      retryBtn.setBackground(retryBg);
+      LinearLayout.LayoutParams btnLp1 = new LinearLayout.LayoutParams(0, dp(42), 1f);
+      btnLp1.rightMargin = dp(6);
+      retryBtn.setLayoutParams(btnLp1);
+      retryBtn.setOnClickListener(v -> {
+        pageVerifiedHealthy = false;
+        retriedLoadOnce = false;
+        lastProbeValue = "(memuat ulang...)";
+        removeDiagnosticOverlay();
+        WebView wv = getSafeWebView();
+        if (wv != null) {
+          wv.stopLoading();
+          wv.loadUrl("https://localhost/");
+        }
+        scheduleProbes();
+      });
 
-    Button closeBtn = new Button(this);
-    closeBtn.setText("Tutup");
-    closeBtn.setAllCaps(false);
-    closeBtn.setTextColor(Color.parseColor("#FEF3C7"));
-    GradientDrawable closeBg = new GradientDrawable();
-    closeBg.setColor(Color.parseColor("#065F46"));
-    closeBg.setCornerRadius(dp(10));
-    closeBg.setStroke(dp(1), Color.parseColor("#6EE7B7"));
-    closeBtn.setBackground(closeBg);
-    LinearLayout.LayoutParams btnLp2 = new LinearLayout.LayoutParams(0, dp(44), 1f);
-    closeBtn.setLayoutParams(btnLp2);
-    closeBtn.setOnClickListener(v -> {
-      userClosedDiagnostic = true;
-      removeDiagnosticOverlay();
-    });
+      Button testBtn = new Button(this);
+      testBtn.setText("Tes WebView");
+      testBtn.setAllCaps(false);
+      testBtn.setTextColor(Color.parseColor("#FEF3C7"));
+      GradientDrawable testBg = new GradientDrawable();
+      testBg.setColor(Color.parseColor("#065F46"));
+      testBg.setCornerRadius(dp(10));
+      testBg.setStroke(dp(1), Color.parseColor("#D4AF37"));
+      testBtn.setBackground(testBg);
+      LinearLayout.LayoutParams btnLp2 = new LinearLayout.LayoutParams(0, dp(42), 1f);
+      btnLp2.rightMargin = dp(6);
+      testBtn.setLayoutParams(btnLp2);
+      testBtn.setOnClickListener(v -> {
+        userClosedDiagnostic = true;
+        removeDiagnosticOverlay();
+        WebView wv = getSafeWebView();
+        if (wv != null) {
+          wv.stopLoading();
+          String html =
+              "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head>"
+                  + "<body style='margin:0;background:#044E3B;color:#FEF3C7;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center'>"
+                  + "<div style='border:1px solid #D4AF37;border-radius:16px;padding:24px;background:#022C22'>"
+                  + "<h2 style='margin:0 0 8px;color:#FDE68A'>WebView Normal!</h2>"
+                  + "<p style='margin:0;color:#D1FAE5;font-size:14px'>Engine Chromium berjalan baik. Kendala ada di pemuatan aset lokal https://localhost/.</p>"
+                  + "</div></body></html>";
+          wv.loadDataWithBaseURL("https://localhost/", html, "text/html", "UTF-8", null);
+        }
+      });
 
-    btnRow.addView(retryBtn);
-    btnRow.addView(closeBtn);
-    card.addView(btnRow);
+      Button closeBtn = new Button(this);
+      closeBtn.setText("Tutup");
+      closeBtn.setAllCaps(false);
+      closeBtn.setTextColor(Color.parseColor("#FEF3C7"));
+      GradientDrawable closeBg = new GradientDrawable();
+      closeBg.setColor(Color.parseColor("#065F46"));
+      closeBg.setCornerRadius(dp(10));
+      closeBg.setStroke(dp(1), Color.parseColor("#6EE7B7"));
+      closeBtn.setBackground(closeBg);
+      LinearLayout.LayoutParams btnLp3 = new LinearLayout.LayoutParams(0, dp(42), 0.7f);
+      closeBtn.setLayoutParams(btnLp3);
+      closeBtn.setOnClickListener(v -> {
+        userClosedDiagnostic = true;
+        removeDiagnosticOverlay();
+      });
 
-    FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-    backdrop.addView(card, cardLp);
-    content.addView(backdrop, new FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      btnRow.addView(retryBtn);
+      btnRow.addView(testBtn);
+      btnRow.addView(closeBtn);
+      card.addView(btnRow);
+
+      FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+      backdrop.addView(card, cardLp);
+      content.addView(backdrop, new FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     });
   }
 }

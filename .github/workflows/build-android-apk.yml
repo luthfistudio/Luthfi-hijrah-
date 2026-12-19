@@ -74,6 +74,7 @@ jobs:
           '
           npx cap sync android
           rm -f android/app/src/main/assets/public/assets/aistudio/Screenshot_*.jpg
+          rm -f android/app/src/main/assets/public/sw.js android/app/src/main/assets/public/workbox-*.js
           node scripts/inject-android-widgets.mjs
           echo "=== Verifying Android web assets ==="
           test -s android/app/src/main/assets/public/index.html
