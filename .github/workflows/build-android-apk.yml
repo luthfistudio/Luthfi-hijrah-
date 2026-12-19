@@ -32,6 +32,16 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
+      - name: Cache Gradle packages & wrapper
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json', 'package-lock.json', 'scripts/inject-android-widgets.mjs') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Install dependencies & build web bundle
         run: |
           npm install --legacy-peer-deps
@@ -125,6 +135,44 @@ jobs:
             echo "::warning::Secret keystore belum disetel. Build tetap ditandatangani dengan release keystore sementara (bukan debug key). Untuk update tanpa uninstall dan reputasi Google Play Protect yang lebih baik, tambahkan ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, dan ANDROID_KEY_PASSWORD di GitHub Secrets."
           fi
 
+      - name: Configure Gradle mirror & network retries
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/gradle.properties" <<'EOF'
+          systemProp.org.gradle.internal.http.connectionTimeout=120000
+          systemProp.org.gradle.internal.http.socketTimeout=120000
+          systemProp.org.gradle.internal.repository.max.retries=5
+          systemProp.org.gradle.internal.repository.initial.backoff=2000
+          org.gradle.parallel=false
+          EOF
+          cat > "$HOME/.gradle/init.d/mirrors.gradle" <<'EOF'
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository) {
+                              def u = repo.url.toString()
+                              if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                                  repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                              }
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository) {
+                          def u = repo.url.toString()
+                          if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
       - name: Build Signed Release APK
         working-directory: android
         env:
@@ -143,11 +191,32 @@ jobs:
           cat app/build.gradle
           echo "=== Running assembleRelease ==="
           set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-apk.log || {
-            ERR_SUMMARY="$(grep -E "FAILURE:|What went wrong:|Execution failed for task|A problem occurred|> |Caused by:|^[[:space:]]+at (com\.android|org\.gradle|com\.luthfihijrah|build_)" gradle-apk.log | head -n 24 | tr '\n' ' ' | cut -c1-1200)"
-            echo "::error title=Gradle APK Error::${ERR_SUMMARY}"
+          SUCCESS=0
+          for ATTEMPT in 1 2 3; do
+            echo "--- assembleRelease attempt $ATTEMPT/3 ---"
+            if ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-apk.log; then
+              SUCCESS=1
+              break
+            fi
+            if grep -q "Could not find " gradle-apk.log 2>/dev/null && [ -f "$HOME/.gradle/init.d/mirrors.gradle" ]; then
+              echo "Artifact missing on mirror; switching to default Maven Central for next attempt."
+              rm -f "$HOME/.gradle/init.d/mirrors.gradle"
+            fi
+            if [ "$ATTEMPT" -lt 3 ]; then
+              if grep -qE "status code 429|Too Many Requests|Connection reset|Read timed out|Could not resolve" gradle-apk.log 2>/dev/null; then
+                WAIT_SEC=$((ATTEMPT * 15))
+                echo "Transient network/rate-limit error detected. Waiting ${WAIT_SEC}s before retry..."
+                sleep "$WAIT_SEC"
+                continue
+              fi
+            fi
+            break
+          done
+          if [ "$SUCCESS" -ne 1 ]; then
+            ERR_SUMMARY="$(grep -m 24 -E "FAILURE:|What went wrong:|Execution failed for task|A problem occurred|> |Caused by:|^[[:space:]]+at (com\.android|org\.gradle|com\.luthfihijrah|build_)" gradle-apk.log 2>/dev/null | tr '\r\n' '  ' | cut -c1-1200 || true)"
+            echo "::error title=Gradle APK Error::${ERR_SUMMARY:-Gradle assembleRelease failed; see gradle-apk.log artifact}"
             exit 1
-          }
+          fi
 
       - name: Build Play Store AAB (Bundle)
         working-directory: android
@@ -159,11 +228,24 @@ jobs:
           ORG_GRADLE_PROJECT_LH_VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           set -o pipefail
-          ./gradlew bundleRelease --no-daemon --stacktrace 2>&1 | tee gradle-aab.log || {
-            ERR_SUMMARY="$(grep -E "FAILURE:|What went wrong:|Execution failed for task|A problem occurred|> |Caused by:|^[[:space:]]+at (com\.android|org\.gradle|com\.luthfihijrah|build_)" gradle-aab.log | head -n 24 | tr '\n' ' ' | cut -c1-1200)"
-            echo "::warning title=Gradle AAB Warning::${ERR_SUMMARY}"
+          SUCCESS=0
+          for ATTEMPT in 1 2; do
+            echo "--- bundleRelease attempt $ATTEMPT/2 ---"
+            if ./gradlew bundleRelease --no-daemon --stacktrace 2>&1 | tee gradle-aab.log; then
+              SUCCESS=1
+              break
+            fi
+            if [ "$ATTEMPT" -lt 2 ] && grep -qE "status code 429|Too Many Requests|Connection reset|Read timed out" gradle-aab.log 2>/dev/null; then
+              sleep 15
+              continue
+            fi
+            break
+          done
+          if [ "$SUCCESS" -ne 1 ]; then
+            ERR_SUMMARY="$(grep -m 24 -E "FAILURE:|What went wrong:|Execution failed for task|A problem occurred|> |Caused by:|^[[:space:]]+at (com\.android|org\.gradle|com\.luthfihijrah|build_)" gradle-aab.log 2>/dev/null | tr '\r\n' '  ' | cut -c1-1200 || true)"
+            echo "::warning title=Gradle AAB Warning::${ERR_SUMMARY:-Gradle bundleRelease failed; see gradle-aab.log artifact}"
             exit 1
-          }
+          fi
 
       - name: Upload Gradle Error Logs (on failure)
         if: failure()
