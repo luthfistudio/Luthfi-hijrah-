@@ -22,8 +22,10 @@ export const AuthGate: React.FC = () => {
     loginWithUsername,
     claimOwnerUsername,
     registerWithUsername,
+    continueAsLocalUser,
     setWhatsAppSession,
   } = useAuth();
+  const isNative = isNativeMobileApp();
   const { isInstalled, resetDownloadAvailability } = usePWAInstall();
 
   const [tab, setTab] = useState<'username' | 'google' | 'whatsapp'>('username');
@@ -43,23 +45,31 @@ export const AuthGate: React.FC = () => {
     whatsappUrl: string;
   } | null>(null);
 
+  const [localName, setLocalName] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const checkOwnerStatusIfMatched = async (rawValue: string) => {
-    if (rawValue.trim().toLowerCase() !== 'touwengs') {
+    if (isNative || rawValue.trim().toLowerCase() !== 'touwengs') {
       setOwnerNeedsClaim(false);
       return;
     }
     try {
       const resp = await fetch('/api/auth/owner/status', { credentials: 'include' });
-      if (resp.ok) {
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && contentType.includes('application/json')) {
         const data = (await resp.json()) as { needsClaim?: boolean };
         setOwnerNeedsClaim(Boolean(data.needsClaim));
       }
     } catch {
       // ignore offline
     }
+  };
+
+  const handleLocalStart = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    continueAsLocalUser(localName || displayName || waFullName || username || 'Sahabat Hijrah');
   };
 
   const handleUsernameSubmit = async (e: React.FormEvent) => {
@@ -107,6 +117,12 @@ export const AuthGate: React.FC = () => {
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    if (isNative) {
+      setErrorMsg(
+        'Verifikasi OTP WhatsApp membutuhkan server online dan tidak tersedia di mode APK offline. Silakan gunakan tombol "Masuk Langsung di HP (Offline)" di atas.',
+      );
+      return;
+    }
     setLoading(true);
     try {
       const resp = await fetch('/api/auth/whatsapp/request-otp', {
@@ -118,6 +134,13 @@ export const AuthGate: React.FC = () => {
         },
         body: JSON.stringify({ phone: waPhone, fullName: waFullName, mode: waMode }),
       });
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        setErrorMsg(
+          'Server verifikasi WhatsApp belum tersedia di alamat ini. Gunakan tombol "Masuk Langsung di HP (Offline)" untuk langsung masuk.',
+        );
+        return;
+      }
       const data = (await resp.json()) as {
         error?: string;
         normalizedPhone?: string;
@@ -144,6 +167,12 @@ export const AuthGate: React.FC = () => {
     e.preventDefault();
     if (!otpSentInfo) return;
     setErrorMsg('');
+    if (isNative) {
+      setErrorMsg(
+        'Verifikasi OTP WhatsApp membutuhkan server online. Gunakan tombol "Masuk Langsung di HP (Offline)" di atas.',
+      );
+      return;
+    }
     setLoading(true);
     try {
       const resp = await fetch('/api/auth/whatsapp/verify-otp', {
@@ -158,6 +187,11 @@ export const AuthGate: React.FC = () => {
           code: otpCode,
         }),
       });
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        setErrorMsg('Server verifikasi WhatsApp tidak tersedia di mode offline.');
+        return;
+      }
       const data = (await resp.json()) as {
         error?: string;
         user?: {
@@ -250,6 +284,39 @@ export const AuthGate: React.FC = () => {
             </div>
 
             <div className="p-6 space-y-5">
+              {/* Native Android APK One-Tap Offline Entry */}
+              {isNative && (
+                <form
+                  onSubmit={handleLocalStart}
+                  className="rounded-2xl border border-amber-500/45 bg-gradient-to-br from-emerald-50 to-amber-50/70 p-4 space-y-3"
+                >
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-900">
+                      Masuk Langsung di HP (Offline)
+                    </p>
+                    <p className="text-[11px] text-emerald-900/75 leading-relaxed">
+                      Aplikasi Android menyimpan profil, penanda baca Al-Qur&apos;an, dan doa favorit
+                      langsung di perangkat Anda tanpa perlu server akun.
+                    </p>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={localName}
+                    onChange={(e) => setLocalName(e.target.value)}
+                    placeholder="Nama panggilan Anda (opsional, contoh: Ahmad)"
+                    className="w-full min-h-[42px] rounded-xl border border-emerald-900/20 bg-white px-3.5 py-2 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-emerald-950 hover:bg-amber-400 transition-colors cursor-pointer"
+                  >
+                    <span>Masuk &amp; Mulai Ibadah</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </form>
+              )}
+
               {/* 3 Login Method Tabs */}
               <div className="grid grid-cols-3 gap-1 rounded-xl bg-emerald-950/5 p-1">
                 {(
@@ -282,8 +349,20 @@ export const AuthGate: React.FC = () => {
               </div>
 
               {errorMsg && (
-                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
-                  {errorMsg}
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 space-y-2">
+                  <p>{errorMsg}</p>
+                  {!isNative && errorMsg.includes('Masuk Langsung di HP') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        continueAsLocalUser(displayName || waFullName || username || 'Sahabat Hijrah')
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#044E3B] px-3 py-1.5 text-[11px] font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer"
+                    >
+                      <span>Masuk di Perangkat (Offline)</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               )}
 

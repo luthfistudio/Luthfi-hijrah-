@@ -20,6 +20,7 @@ import {
   OperationType,
   OWNER_EMAIL,
 } from '../lib/firebase';
+import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
 
 export interface AppUser {
   uid: string;
@@ -29,7 +30,7 @@ export interface AppUser {
   emailVerified?: boolean;
   photoURL?: string;
   whatsappNumber?: string;
-  loginMethod: 'google' | 'whatsapp' | 'username';
+  loginMethod: 'google' | 'whatsapp' | 'username' | 'local';
   isOwner?: boolean;
   city?: string;
   lastReadSurah?: number;
@@ -56,6 +57,7 @@ interface AuthContextValue {
   loginWithUsername: (username: string, password: string) => Promise<void>;
   claimOwnerUsername: (password: string, displayName?: string) => Promise<void>;
   registerWithUsername: (username: string, displayName: string, password: string) => Promise<void>;
+  continueAsLocalUser: (displayName?: string) => void;
   setWhatsAppSession: (user: AppUser) => void;
   updateUsernameProfile: (username: string, displayName?: string) => Promise<void>;
   updateWhatsAppNumber: (phone: string) => Promise<void>;
@@ -72,6 +74,31 @@ const LAST_READ_KEY = 'luthfi_hijrah_last_read';
 const FAV_HADITH_KEY = 'luthfi_hijrah_fav_hadith';
 const FAV_DOA_KEY = 'luthfi_hijrah_fav_doa';
 const CSRF_HEADER = { 'X-Requested-With': 'LuthfiHijrahApp' };
+const BACKEND_UNAVAILABLE_MSG =
+  'Server akun online tidak tersedia di aplikasi Android offline. Gunakan tombol "Masuk Langsung di HP (Offline)" untuk langsung mengakses seluruh fitur ibadah.';
+
+async function parseApiJson<T>(resp: Response, fallbackMsg: string): Promise<T> {
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    throw new Error(BACKEND_UNAVAILABLE_MSG);
+  }
+  try {
+    return (await resp.json()) as T;
+  } catch {
+    throw new Error(fallbackMsg);
+  }
+}
+
+function createLocalUid(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `local_${crypto.randomUUID()}`;
+    }
+  } catch {
+    // fallback below
+  }
+  return `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -97,7 +124,7 @@ function saveOfflineProfile(profile: AppUser | null): void {
       photoURL: profile.photoURL,
       whatsappNumber: profile.whatsappNumber,
       loginMethod: profile.loginMethod,
-      isOwner: profile.isOwner,
+      isOwner: profile.loginMethod === 'local' ? false : profile.isOwner,
       city: profile.city,
       lastReadSurah: profile.lastReadSurah,
       lastReadAyah: profile.lastReadAyah,
@@ -310,9 +337,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      if (isNativeMobileApp()) {
+        const cached = readLocalJson<AppUser | null>(OFFLINE_PROFILE_KEY, null);
+        if (cached && cached.loginMethod === 'local') {
+          setUser({ ...cached, isOwner: false });
+        } else {
+          setUser(cached);
+        }
+        setAuthReady(true);
+        return;
+      }
+
       try {
         const resp = await fetch('/api/auth/session', { credentials: 'include' });
-        if (resp.ok) {
+        const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+        if (resp.ok && contentType.includes('application/json')) {
           const data = (await resp.json()) as {
             user: {
               uid: string;
@@ -320,6 +359,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               displayName: string;
               phone?: string;
               loginMethod: 'username' | 'whatsapp';
+              isOwner?: boolean;
               city?: string;
               lastReadSurah?: number;
               lastReadAyah?: number;
@@ -329,14 +369,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
           };
           applyServerUser(data.user);
+        } else if (!contentType.includes('application/json')) {
+          const cached = readLocalJson<AppUser | null>(OFFLINE_PROFILE_KEY, null);
+          setUser(cached ? (cached.loginMethod === 'local' ? { ...cached, isOwner: false } : cached) : null);
         } else {
-          setUser(null);
-          saveOfflineProfile(null);
+          const cached = readLocalJson<AppUser | null>(OFFLINE_PROFILE_KEY, null);
+          if (cached && cached.loginMethod === 'local') {
+            setUser({ ...cached, isOwner: false });
+          } else {
+            setUser(null);
+            saveOfflineProfile(null);
+          }
         }
       } catch {
         // Offline PWA fallback: keep signed-in profile cached locally until explicit logout
         const cached = readLocalJson<AppUser | null>(OFFLINE_PROFILE_KEY, null);
-        setUser(cached);
+        setUser(cached ? (cached.loginMethod === 'local' ? { ...cached, isOwner: false } : cached) : null);
       }
       setAuthReady(true);
     });
@@ -345,13 +393,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [applyServerUser, syncGoogleProfile]);
 
   const signInWithGoogle = async () => {
-    const result = await signInWithPopup(auth, googleProvider);
-    if (result.user) {
-      await syncGoogleProfile(result.user);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      if (result.user) {
+        await syncGoogleProfile(result.user);
+      }
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain' || code === 'auth/operation-not-supported-in-this-environment') {
+        throw new Error(
+          'Login Google tidak dapat dibuka di dalam APK offline. Silakan gunakan tombol "Masuk Langsung di HP (Offline)" agar bisa langsung memakai seluruh fitur ibadah.',
+        );
+      }
+      if (code === 'auth/popup-blocked') {
+        throw new Error('Pop-up Google diblokir browser. Izinkan pop-up atau gunakan metode masuk lain.');
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        throw new Error('Jendela login Google ditutup sebelum selesai.');
+      }
+      if (code === 'auth/network-request-failed') {
+        throw new Error('Koneksi internet bermasalah. Gunakan mode offline di HP bila sedang tanpa internet.');
+      }
+      throw err;
     }
   };
 
   const loginWithUsername = async (username: string, password: string) => {
+    if (isNativeMobileApp()) {
+      throw new Error(BACKEND_UNAVAILABLE_MSG);
+    }
     const resp = await fetch('/api/auth/username/login', {
       method: 'POST',
       credentials: 'include',
@@ -361,11 +431,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       body: JSON.stringify({ username: username.trim().toLowerCase(), password }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseApiJson<{
       error?: string;
       needsOwnerClaim?: boolean;
       user?: Parameters<typeof applyServerUser>[0];
-    };
+    }>(resp, 'Gagal masuk dengan username.');
     if (!resp.ok || !data.user) {
       const err = new Error(data.error || 'Gagal masuk dengan username.') as Error & {
         needsOwnerClaim?: boolean;
@@ -377,6 +447,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const claimOwnerUsername = async (password: string, displayName?: string) => {
+    if (isNativeMobileApp()) {
+      throw new Error(BACKEND_UNAVAILABLE_MSG);
+    }
     const resp = await fetch('/api/auth/owner/claim', {
       method: 'POST',
       credentials: 'include',
@@ -390,10 +463,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         password,
       }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseApiJson<{
       error?: string;
       user?: Parameters<typeof applyServerUser>[0];
-    };
+    }>(resp, 'Gagal mengaktifkan akun Owner TOUWENGS.');
     if (!resp.ok || !data.user) {
       throw new Error(data.error || 'Gagal mengaktifkan akun Owner TOUWENGS.');
     }
@@ -401,6 +474,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const registerWithUsername = async (username: string, displayName: string, password: string) => {
+    if (isNativeMobileApp()) {
+      throw new Error(BACKEND_UNAVAILABLE_MSG);
+    }
     const resp = await fetch('/api/auth/username/register', {
       method: 'POST',
       credentials: 'include',
@@ -410,14 +486,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       body: JSON.stringify({ username: username.trim().toLowerCase(), displayName, password }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseApiJson<{
       error?: string;
       user?: Parameters<typeof applyServerUser>[0];
-    };
+    }>(resp, 'Gagal mendaftar username.');
     if (!resp.ok || !data.user) {
       throw new Error(data.error || 'Gagal mendaftar username.');
     }
     applyServerUser(data.user);
+  };
+
+  const continueAsLocalUser = (rawName?: string) => {
+    const cleanedName = (rawName || '').trim().slice(0, 60) || 'Sahabat Hijrah';
+    const uid = createLocalUid();
+    const localUsername = deriveSafeUsername(cleanedName, uid);
+    const localUser: AppUser = {
+      uid,
+      username: localUsername,
+      displayName: cleanedName,
+      loginMethod: 'local',
+      isOwner: false,
+    };
+    setUser(localUser);
+    saveOfflineProfile(localUser);
   };
 
   const setWhatsAppSession = (waUser: AppUser) => {
@@ -452,6 +543,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    if (user?.loginMethod === 'local' || isNativeMobileApp()) {
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, username: cleanUsername, displayName: cleanDisplay, isOwner: false };
+        saveOfflineProfile(updated);
+        return updated;
+      });
+      return;
+    }
+
     const resp = await fetch('/api/auth/profile', {
       method: 'PATCH',
       credentials: 'include',
@@ -461,10 +562,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       body: JSON.stringify({ username: cleanUsername, displayName: cleanDisplay }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseApiJson<{
       error?: string;
       user?: Parameters<typeof applyServerUser>[0];
-    };
+    }>(resp, 'Gagal memperbarui username.');
     if (!resp.ok || !data.user) {
       throw new Error(data.error || 'Gagal memperbarui username.');
     }
@@ -489,6 +590,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
       }
+      return;
+    }
+    if (user?.loginMethod === 'local') {
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, whatsappNumber: cleaned, isOwner: false };
+        saveOfflineProfile(updated);
+        return updated;
+      });
     }
   };
 
@@ -514,7 +624,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
       }
-    } else if (user) {
+    } else if (user && user.loginMethod !== 'local' && !isNativeMobileApp()) {
       await fetch('/api/auth/profile', {
         method: 'PATCH',
         credentials: 'include',
@@ -556,7 +666,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    if (user) {
+    if (user && user.loginMethod !== 'local' && !isNativeMobileApp()) {
       await fetch('/api/auth/profile', {
         method: 'PATCH',
         credentials: 'include',
@@ -592,11 +702,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     saveOfflineProfile(null);
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: CSRF_HEADER,
-    }).catch(() => undefined);
+    if (!isNativeMobileApp()) {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: CSRF_HEADER,
+      }).catch(() => undefined);
+    }
     if (auth.currentUser) {
       await signOut(auth);
     }
@@ -627,6 +739,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithUsername,
         claimOwnerUsername,
         registerWithUsername,
+        continueAsLocalUser,
         setWhatsAppSession,
         updateUsernameProfile,
         updateWhatsAppNumber,
