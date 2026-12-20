@@ -638,42 +638,46 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: PWA Install + Owner-Only Panel + Signed-in Profile */}
+          {/* Zone 3: PWA Install + Owner-Only Panel stacked clearly above Signed-in Name */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
-            {isOwner && (
+            <div className="flex flex-col items-end justify-center gap-0.5 shrink-0">
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setSection('owner')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold leading-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    section === 'owner'
+                      ? 'bg-amber-500 text-emerald-950'
+                      : 'border border-amber-500/60 bg-amber-100 text-emerald-950 hover:bg-amber-200'
+                  }`}
+                >
+                  <ShieldCheck className="h-3 w-3 text-amber-800 shrink-0" />
+                  <span>Panel Owner</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setSection('owner')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  section === 'owner'
-                    ? 'bg-amber-500 text-emerald-950'
-                    : 'border border-amber-500/45 bg-amber-50 text-emerald-950 hover:bg-amber-100'
+                onClick={() => setAuthModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isOwner ? 'min-h-[30px] py-1' : 'min-h-[38px] py-2'
                 }`}
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-amber-700" />
-                <span className="hidden sm:inline">Database Owner</span>
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName}
+                    referrerPolicy="no-referrer"
+                    className="h-5 w-5 rounded-full object-cover border border-amber-400/70 shrink-0"
+                  />
+                ) : (
+                  <User className="h-3.5 w-3.5" />
+                )}
+                <span className="max-w-[96px] sm:max-w-[130px] truncate">
+                  {user.username ? `@${user.username}` : user.displayName}
+                </span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName}
-                  referrerPolicy="no-referrer"
-                  className="h-5 w-5 rounded-full object-cover border border-amber-400/70 shrink-0"
-                />
-              ) : (
-                <User className="h-3.5 w-3.5" />
-              )}
-              <span className="max-w-[82px] sm:max-w-[120px] truncate">
-                {user.username ? `@${user.username}` : user.displayName}
-              </span>
-            </button>
+            </div>
           </div>
         </div>
 

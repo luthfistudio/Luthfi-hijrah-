@@ -895,6 +895,8 @@ const widgetReceiversXml = `
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_SURAH" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_SURAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_AYAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
             </intent-filter>
@@ -902,6 +904,11 @@ const widgetReceiversXml = `
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quran_info" />
         </receiver>
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.QuranWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <receiver
             android:name="com.luthfihijrah.app.widgets.WidgetRefreshReceiver"
@@ -947,6 +954,8 @@ const quranReceiverXml = `
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_SURAH" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_SURAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_AYAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
             </intent-filter>
@@ -954,6 +963,18 @@ const quranReceiverXml = `
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quran_info" />
         </receiver>
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.QuranWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+`;
+
+const quranServiceOnlyXml = `
+        <service
+            android:name="com.luthfihijrah.app.widgets.QuranWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 `;
 
 if (!manifest.includes('AdzanWidgetProvider')) {
@@ -964,6 +985,8 @@ if (!manifest.includes('AdzanWidgetProvider')) {
   manifest = manifest.replace('</application>', `${widgetReceiversXml}\n    </application>`);
 } else if (!manifest.includes('QuranWidgetProvider')) {
   manifest = manifest.replace('</application>', `${quranReceiverXml}\n    </application>`);
+} else if (!manifest.includes('QuranWidgetService')) {
+  manifest = manifest.replace('</application>', `${quranServiceOnlyXml}\n    </application>`);
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
@@ -972,7 +995,8 @@ const verifyManifest = fs.readFileSync(manifestPath, 'utf8');
 if (
   !verifyManifest.includes('AdzanWidgetProvider') ||
   !verifyManifest.includes('QiblaWidgetProvider') ||
-  !verifyManifest.includes('QuranWidgetProvider')
+  !verifyManifest.includes('QuranWidgetProvider') ||
+  !verifyManifest.includes('QuranWidgetService')
 ) {
   console.error('Widget receiver verification failed in AndroidManifest.xml');
   process.exit(1);

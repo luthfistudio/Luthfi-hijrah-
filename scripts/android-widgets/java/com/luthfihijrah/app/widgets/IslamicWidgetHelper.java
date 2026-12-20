@@ -737,4 +737,91 @@ public final class IslamicWidgetHelper {
     prefs.edit().putInt(KEY_QURAN_AYAH_NUM, fallbackAyah).apply();
     updateAllWidgets(ctx);
   }
+
+  public static class QuranAyahItem {
+    public final int ayahNumber;
+    public final String arabic;
+    public final String translation;
+
+    public QuranAyahItem(int ayahNumber, String arabic, String translation) {
+      this.ayahNumber = ayahNumber;
+      this.arabic = arabic;
+      this.translation = translation;
+    }
+  }
+
+  public static List<QuranAyahItem> getSurahAyahsForWidget(Context ctx, int surahNumber) {
+    List<QuranAyahItem> out = new ArrayList<>();
+    String raw = readAssetText(ctx, "public/data/quran-core.json");
+    if (raw == null) return out;
+    try {
+      JSONObject obj = new JSONObject(raw);
+      String key = String.valueOf(surahNumber);
+      if (!obj.has(key)) return out;
+      JSONArray arr = obj.getJSONArray(key);
+      for (int i = 0; i < arr.length(); i++) {
+        JSONObject a = arr.getJSONObject(i);
+        int aNum = a.optInt("nomorAyat", i + 1);
+        String arb = toQuranicSukun(a.optString("teksArab", ""));
+        String tr = a.optString("teksIndonesia", "");
+        out.add(new QuranAyahItem(aNum, arb, tr));
+      }
+    } catch (Exception ignored) {
+    }
+    return out;
+  }
+
+  public static void stepQuranWidgetSurah(Context ctx, int delta) {
+    SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    int curSurah = prefs.getInt(KEY_QURAN_SURAH_NUM, 1);
+
+    String raw = readAssetText(ctx, "public/data/quran-core.json");
+    if (raw != null) {
+      try {
+        JSONObject obj = new JSONObject(raw);
+        List<Integer> surahKeys = new ArrayList<>();
+        Iterator<String> it = obj.keys();
+        while (it.hasNext()) {
+          try {
+            surahKeys.add(Integer.parseInt(it.next()));
+          } catch (Exception ignored) {
+          }
+        }
+        java.util.Collections.sort(surahKeys);
+        if (!surahKeys.isEmpty()) {
+          int curIdx = surahKeys.indexOf(curSurah);
+          int nextIdx;
+          if (curIdx < 0) {
+            nextIdx = delta >= 0 ? 0 : surahKeys.size() - 1;
+          } else {
+            nextIdx = (curIdx + delta + surahKeys.size()) % surahKeys.size();
+          }
+          int nextSurah = surahKeys.get(nextIdx);
+          String nextName = (nextSurah >= 1 && nextSurah < SURAH_NAMES.length)
+              ? SURAH_NAMES[nextSurah]
+              : ("Surah " + nextSurah);
+          JSONArray arr = obj.getJSONArray(String.valueOf(nextSurah));
+          String firstArabic = "";
+          String firstTranslation = "";
+          if (arr.length() > 0) {
+            JSONObject first = arr.getJSONObject(0);
+            firstArabic = toQuranicSukun(first.optString("teksArab", ""));
+            firstTranslation = first.optString("teksIndonesia", "");
+          }
+          prefs.edit()
+              .putInt(KEY_QURAN_SURAH_NUM, nextSurah)
+              .putString(KEY_QURAN_SURAH_NAME, nextName)
+              .putInt(KEY_QURAN_AYAH_NUM, 1)
+              .putString(KEY_QURAN_ARABIC, firstArabic)
+              .putString(KEY_QURAN_TRANSLATION, firstTranslation)
+              .apply();
+          updateAllWidgets(ctx);
+          return;
+        }
+      } catch (Exception ignored) {
+      }
+    }
+
+    stepQuranWidgetAyah(ctx, delta);
+  }
 }

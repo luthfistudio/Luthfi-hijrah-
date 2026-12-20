@@ -679,6 +679,72 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, service: 'luthfi-hijrah' });
   });
 
+  // Safe allowlisted Indonesian TTS proxy for Baca Arti (no user-supplied host/URL)
+  const ttsCache = new Map<string, Buffer>();
+  const TTS_MAX_CACHE = 60;
+  const TTS_MAX_BYTES = 512 * 1024;
+  app.get('/api/tts', async (req: Request, res: Response) => {
+    try {
+      const rawText = typeof req.query.text === 'string' ? req.query.text : '';
+      const clean = rawText
+        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!clean || clean.length > 220) {
+        res.status(400).json({ error: 'Teks TTS tidak valid (1–220 karakter).' });
+        return;
+      }
+
+      const cached = ttsCache.get(clean);
+      if (cached) {
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(cached);
+        return;
+      }
+
+      const ttsUrl = new URL('https://translate.googleapis.com/translate_tts');
+      ttsUrl.searchParams.set('ie', 'UTF-8');
+      ttsUrl.searchParams.set('tl', 'id');
+      ttsUrl.searchParams.set('client', 'tw-ob');
+      ttsUrl.searchParams.set('q', clean);
+
+      const upstream = await fetch(ttsUrl.toString(), {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36',
+          Accept: 'audio/mpeg,audio/*;q=0.9,*/*;q=0.5',
+        },
+        signal: AbortSignal.timeout(6000),
+      });
+
+      if (!upstream.ok) {
+        res.status(502).json({ error: 'Layanan suara terjemahan sedang sibuk.' });
+        return;
+      }
+
+      const arrayBuf = await upstream.arrayBuffer();
+      if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > TTS_MAX_BYTES) {
+        res.status(502).json({ error: 'Ukuran audio terjemahan tidak valid.' });
+        return;
+      }
+
+      const audioBuf = Buffer.from(arrayBuf);
+      if (ttsCache.size >= TTS_MAX_CACHE) {
+        const oldestKey = ttsCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          ttsCache.delete(oldestKey);
+        }
+      }
+      ttsCache.set(clean, audioBuf);
+
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(audioBuf);
+    } catch {
+      res.status(502).json({ error: 'Gagal memuat suara terjemahan.' });
+    }
+  });
+
   // Owner First-Run Bootstrap Status (never exposes secrets)
   app.get('/api/auth/owner/status', (_req: Request, res: Response) => {
     const envConfigured = isEnvOwnerPasscodeConfigured();

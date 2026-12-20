@@ -28,6 +28,10 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { speakArabicLesson } from '../lib/audioEngine';
 import {
+  speakIndonesianMeaningAudio,
+  stopIndonesianMeaningAudio,
+} from '../lib/meaningAudio';
+import {
   getDailyInspirationBundle,
   getLocalDateKey,
   type DailyInspirationBundle,
@@ -178,6 +182,12 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
 
   // Full-Screen Al-Qur'an Reader directly inside the Widget
   const [widgetReaderOpen, setWidgetReaderOpen] = useState(false);
+  const [widgetSurahNum, setWidgetSurahNum] = useState<number>(lastRead?.surahNumber || 1);
+  const [widgetSurahAyahs, setWidgetSurahAyahs] = useState<QuranAyah[]>([]);
+  const [widgetAyahsLoading, setWidgetAyahsLoading] = useState(false);
+  const [widgetAyahsError, setWidgetAyahsError] = useState('');
+  const [widgetShowMeaning, setWidgetShowMeaning] = useState(true);
+  const [speakingAyahKey, setSpeakingAyahKey] = useState<string | null>(null);
   const [readerSurahNum, setReaderSurahNum] = useState<number>(lastRead?.surahNumber || 1);
   const [readerAyahs, setReaderAyahs] = useState<QuranAyah[]>([]);
   const [readerLoading, setReaderLoading] = useState(false);
@@ -186,6 +196,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   const [readerShowMeaning, setReaderShowMeaning] = useState(true);
   const [readerFontScale, setReaderFontScale] = useState<'normal' | 'large' | 'xlarge'>('large');
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
+  const widgetInlineScrollRef = useRef<HTMLDivElement | null>(null);
 
   const hasAbsoluteRef = useRef<boolean>(false);
   const smoothedHeadingRef = useRef<number | null>(null);
@@ -208,6 +219,54 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     };
   }, []);
 
+  const loadInlineWidgetSurah = useCallback(async (surahNum: number) => {
+    const safeNum = Math.max(1, Math.min(114, surahNum));
+    setWidgetSurahNum(safeNum);
+    setWidgetAyahsError('');
+    setWidgetAyahsLoading(true);
+    try {
+      let list = await getSurahOffline(safeNum);
+      if (!list || list.length === 0) {
+        list = await fetchSurahFromNetwork(safeNum);
+        if (list && list.length > 0) {
+          await saveSurahOffline(safeNum, list);
+        }
+      }
+      if (list && list.length > 0) {
+        setWidgetSurahAyahs(list);
+        widgetInlineScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      } else {
+        setWidgetSurahAyahs([]);
+        setWidgetAyahsError('Surah ini belum tersimpan offline. Hubungkan internet lalu coba lagi.');
+      }
+    } catch {
+      setWidgetSurahAyahs([]);
+      setWidgetAyahsError('Mode offline aktif dan surah ini belum tersimpan di perangkat.');
+    } finally {
+      setWidgetAyahsLoading(false);
+    }
+  }, []);
+
+  const handleToggleSpeakMeaning = useCallback(
+    async (key: string, translation: string) => {
+      if (speakingAyahKey === key) {
+        stopIndonesianMeaningAudio();
+        setSpeakingAyahKey(null);
+        return;
+      }
+      setSpeakingAyahKey(key);
+      await speakIndonesianMeaningAudio(translation);
+      setSpeakingAyahKey((prev) => (prev === key ? null : prev));
+    },
+    [speakingAyahKey],
+  );
+
+  useEffect(() => {
+    return () => {
+      stopIndonesianMeaningAudio();
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     const surahNumber = lastRead?.surahNumber || 1;
@@ -215,8 +274,15 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     const meta = QURAN_SURAHS.find((s) => s.number === surahNumber);
     const surahName = lastRead?.surahName || meta?.nameLatin || 'Al-Fatihah';
 
+    setWidgetSurahNum(surahNumber);
     void getSurahOffline(surahNumber).then((ayahs) => {
       if (!active) return;
+      if (ayahs && ayahs.length > 0) {
+        setWidgetSurahAyahs(ayahs);
+        setWidgetAyahsError('');
+      } else {
+        void loadInlineWidgetSurah(surahNumber);
+      }
       const found = ayahs?.find((a) => a.nomorAyat === ayahNumber) || ayahs?.[0];
       if (found) {
         setQuranPreview({
@@ -243,7 +309,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     return () => {
       active = false;
     };
-  }, [lastRead?.ayahNumber, lastRead?.surahName, lastRead?.surahNumber]);
+  }, [lastRead?.ayahNumber, lastRead?.surahName, lastRead?.surahNumber, loadInlineWidgetSurah]);
 
   const loadWidgetReaderSurah = useCallback(async (surahNum: number, scrollToAyah?: number) => {
     setReaderSurahNum(surahNum);
@@ -281,12 +347,14 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
 
   const openFullScreenWidgetReader = useCallback(
     (surahNum?: number, ayahNum?: number) => {
-      const targetSurah = surahNum || quranPreview.surahNumber || 1;
-      const targetAyah = ayahNum || (surahNum ? 1 : quranPreview.ayahNumber);
+      const targetSurah = surahNum || widgetSurahNum || quranPreview.surahNumber || 1;
+      const targetAyah =
+        ayahNum ||
+        (surahNum ? 1 : targetSurah === quranPreview.surahNumber ? quranPreview.ayahNumber : 1);
       setWidgetReaderOpen(true);
       void loadWidgetReaderSurah(targetSurah, targetAyah);
     },
-    [loadWidgetReaderSurah, quranPreview.ayahNumber, quranPreview.surahNumber],
+    [loadWidgetReaderSurah, quranPreview.ayahNumber, quranPreview.surahNumber, widgetSurahNum],
   );
 
   useEffect(() => {
@@ -951,95 +1019,233 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           </div>
         </article>
 
-        {/* Widget 5: Al-Qur'an Full-Screen Readable Widget */}
-        <article className="flex flex-col justify-between rounded-2xl border border-amber-500/35 bg-[#033A2C] p-5 text-white md:col-span-2">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span>Luthfi Hijrah · Widget Al-Qur&apos;an · Terakhir Dibaca</span>
-                </p>
-                <h3 className="mt-1 font-display text-2xl font-bold text-white">
-                  QS. {quranPreview.surahName} · Ayat {quranPreview.ayahNumber}
-                </h3>
-                <p className="mt-0.5 text-xs text-emerald-100/75">
-                  Surah {quranPreview.surahNumber} dari 114 · {cachedSurahCount}/114 Surah tersimpan offline
-                </p>
+        {/* Widget 5: Al-Qur'an Full-Ayat Scrollable Widget */}
+        {(() => {
+          const activeWidgetSurah =
+            QURAN_SURAHS.find((s) => s.number === widgetSurahNum) || QURAN_SURAHS[0];
+          return (
+            <article className="flex flex-col justify-between rounded-2xl border border-amber-500/35 bg-[#033A2C] p-4 sm:p-5 text-white md:col-span-2">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>Luthfi Hijrah · Widget Al-Qur&apos;an · Semua Ayat</span>
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="Pilih Surah di Widget Al-Qur'an"
+                        value={widgetSurahNum}
+                        onChange={(e) => void loadInlineWidgetSurah(Number(e.target.value))}
+                        className="rounded-xl border border-amber-300/35 bg-emerald-950/75 px-3 py-1.5 font-display text-lg font-bold text-white focus:outline-none cursor-pointer"
+                      >
+                        {QURAN_SURAHS.map((s) => (
+                          <option key={s.number} value={s.number} className="bg-white text-emerald-950">
+                            {s.number}. {s.nameLatin} ({s.ayatCount} Ayat)
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setWidgetShowMeaning((v) => !v)}
+                        className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                          widgetShowMeaning
+                            ? 'bg-amber-400 text-emerald-950'
+                            : 'border border-amber-300/30 bg-emerald-950/60 text-amber-100'
+                        }`}
+                      >
+                        <Languages className="h-3.5 w-3.5" />
+                        <span>Arti</span>
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-emerald-100/75">
+                      Surah {activeWidgetSurah.number}/114 · {activeWidgetSurah.ayatCount} Ayat ditampilkan penuh · {cachedSurahCount}/114 offline
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handlePinWidget('quran', "Al-Qur'an")}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Pin className="h-3.5 w-3.5" />
+                      <span>Pasang</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openFullScreenWidgetReader(activeWidgetSurah.number)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-emerald-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      <span>Baca Full Layar</span>
+                    </button>
+                    {onOpenQuranSurah && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenQuranSurah(activeWidgetSurah.number, lastRead?.surahNumber === activeWidgetSurah.number ? lastRead.ayahNumber : 1)
+                        }
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-emerald-900/75 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        <span>Tab Murottal</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* All Ayahs Scrollable Mushaf Box right inside the widget */}
+                <div
+                  ref={widgetInlineScrollRef}
+                  className="max-h-[430px] overflow-y-auto overscroll-contain rounded-xl border border-amber-400/25 bg-[#022C22]/90 px-3.5 py-3 space-y-3"
+                >
+                  {activeWidgetSurah.number !== 1 && activeWidgetSurah.number !== 9 && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="text-center font-arabic text-2xl text-amber-200 leading-[2.4] border-b border-amber-400/20 pb-2"
+                    >
+                      {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
+                    </p>
+                  )}
+
+                  {widgetAyahsLoading ? (
+                    <p className="py-10 text-center text-xs text-emerald-100/75">
+                      Memuat seluruh ayat QS. {activeWidgetSurah.nameLatin}...
+                    </p>
+                  ) : widgetAyahsError ? (
+                    <p className="py-6 text-center text-xs text-amber-200">{widgetAyahsError}</p>
+                  ) : widgetSurahAyahs.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-emerald-100/75">
+                      Belum ada ayat termuat. Ketuk &ldquo;Baca Full Layar&rdquo; untuk memuat surah.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-amber-400/15">
+                      {widgetSurahAyahs.map((ayah) => {
+                        const isMarked =
+                          lastRead?.surahNumber === activeWidgetSurah.number &&
+                          lastRead?.ayahNumber === ayah.nomorAyat;
+                        const speakKey = `inline-${activeWidgetSurah.number}-${ayah.nomorAyat}`;
+                        const isSpeakingThis = speakingAyahKey === speakKey;
+                        return (
+                          <div
+                            key={ayah.nomorAyat}
+                            className={`py-3 space-y-2 ${
+                              isMarked ? 'rounded-lg bg-emerald-900/55 px-2.5 -mx-1' : ''
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-amber-300">
+                                Ayat {ayah.nomorAyat}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleToggleSpeakMeaning(speakKey, ayah.teksIndonesia)
+                                  }
+                                  className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                                    isSpeakingThis
+                                      ? 'bg-amber-400 text-emerald-950'
+                                      : 'border border-amber-300/25 bg-emerald-950/60 text-amber-100 hover:bg-emerald-900'
+                                  }`}
+                                  title="Dengar arti ayat"
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  <span>{isSpeakingThis ? 'Henti' : 'Arti'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void saveLastRead(
+                                      activeWidgetSurah.number,
+                                      activeWidgetSurah.nameLatin,
+                                      ayah.nomorAyat,
+                                    )
+                                  }
+                                  className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                                    isMarked
+                                      ? 'bg-amber-400 text-emerald-950'
+                                      : 'border border-amber-300/25 bg-emerald-950/60 text-emerald-100 hover:bg-emerald-900'
+                                  }`}
+                                >
+                                  {isMarked ? (
+                                    <BookmarkCheck className="h-3 w-3" />
+                                  ) : (
+                                    <Bookmark className="h-3 w-3" />
+                                  )}
+                                  <span>{isMarked ? 'Ditandai' : 'Tandai'}</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <p
+                              dir="rtl"
+                              lang="ar"
+                              className="font-arabic text-xl sm:text-2xl text-amber-50 text-right leading-[2.45]"
+                            >
+                              {toQuranicSukun(ayah.teksArab)}{' '}
+                              <span className="mx-1 inline-flex h-6 min-w-[1.6rem] items-center justify-center rounded-full border border-amber-400/50 bg-emerald-950 px-1 align-middle font-arabic text-xs font-bold leading-none text-amber-200">
+                                ﴿{toArabicDigits(ayah.nomorAyat)}﴾
+                              </span>
+                            </p>
+
+                            {widgetShowMeaning && (
+                              <p className="text-xs text-emerald-50/85 leading-relaxed">
+                                {ayah.teksIndonesia}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handlePinWidget('quran', "Al-Qur'an")}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Pin className="h-3.5 w-3.5" />
-                  <span>Pasang</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openFullScreenWidgetReader()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-emerald-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                  <span>Baca Full Layar</span>
-                </button>
-                {onOpenQuranSurah && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-3">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() =>
-                      onOpenQuranSurah(quranPreview.surahNumber, quranPreview.ayahNumber)
-                    }
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-emerald-900/75 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    disabled={activeWidgetSurah.number <= 1}
+                    onClick={() => void loadInlineWidgetSurah(activeWidgetSurah.number - 1)}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-amber-300/30 bg-emerald-950/65 px-2.5 py-1 text-[11px] font-semibold text-amber-100 disabled:opacity-40 cursor-pointer"
                   >
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>Tab Murottal</span>
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Surah</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    disabled={activeWidgetSurah.number >= 114}
+                    onClick={() => void loadInlineWidgetSurah(activeWidgetSurah.number + 1)}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-amber-300/30 bg-emerald-950/65 px-2.5 py-1 text-[11px] font-semibold text-amber-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    <span>Surah</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                  {QUICK_SURAH_SHORTCUTS.map((item) => (
+                    <button
+                      key={item.number}
+                      type="button"
+                      onClick={() => void loadInlineWidgetSurah(item.number)}
+                      className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        activeWidgetSurah.number === item.number
+                          ? 'bg-amber-400 text-emerald-950'
+                          : 'border border-amber-300/25 bg-emerald-950/65 text-amber-100 hover:bg-amber-400 hover:text-emerald-950'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] font-semibold tracking-wide text-amber-200/80">
+                  Luthfi Hijrah · Offline Siap
+                </span>
               </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => openFullScreenWidgetReader()}
-              className="w-full text-left rounded-xl border border-amber-400/25 bg-[#022C22]/85 px-4 py-4 space-y-2 hover:border-amber-400/60 transition-colors cursor-pointer"
-            >
-              {quranPreview.arabic && (
-                <p
-                  className="font-arabic text-2xl sm:text-3xl text-amber-100 text-right leading-[2.4]"
-                  lang="ar"
-                >
-                  {toQuranicSukun(quranPreview.arabic)}
-                </p>
-              )}
-              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
-                &ldquo;{quranPreview.translation}&rdquo;
-              </p>
-            </button>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-emerald-100/70 mr-1">
-                Baca Cepat:
-              </span>
-              {QUICK_SURAH_SHORTCUTS.map((item) => (
-                <button
-                  key={item.number}
-                  type="button"
-                  onClick={() => openFullScreenWidgetReader(item.number, 1)}
-                  className="min-h-[32px] rounded-lg border border-amber-300/25 bg-emerald-950/65 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400 hover:text-emerald-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <span className="text-[11px] font-semibold tracking-wide text-amber-200/80">
-              Luthfi Hijrah · Offline Siap
-            </span>
-          </div>
-        </article>
+            </article>
+          );
+        })()}
       </div>
 
       {/* Full-Screen Interactive Al-Qur'an Reader Overlay Launched Straight from Widget */}
@@ -1166,33 +1372,56 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                           <span className="font-mono text-xs font-bold text-emerald-900">
                             Ayat {ayah.nomorAyat}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void saveLastRead(
-                                activeReaderSurah.number,
-                                activeReaderSurah.nameLatin,
-                                ayah.nomorAyat,
-                              )
-                            }
-                            className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
-                              isMarked
-                                ? 'bg-[#044E3B] text-amber-200'
-                                : 'border border-emerald-900/15 bg-[#FCF9F0] text-emerald-900 hover:bg-emerald-50'
-                            }`}
-                          >
-                            {isMarked ? (
-                              <>
-                                <BookmarkCheck className="h-3.5 w-3.5" />
-                                <span>Ditandai</span>
-                              </>
-                            ) : (
-                              <>
-                                <Bookmark className="h-3.5 w-3.5" />
-                                <span>Tandai</span>
-                              </>
-                            )}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleToggleSpeakMeaning(
+                                  `reader-${activeReaderSurah.number}-${ayah.nomorAyat}`,
+                                  ayah.teksIndonesia,
+                                )
+                              }
+                              className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                                speakingAyahKey === `reader-${activeReaderSurah.number}-${ayah.nomorAyat}`
+                                  ? 'bg-amber-400 text-emerald-950'
+                                  : 'border border-emerald-900/15 bg-[#FCF9F0] text-emerald-900 hover:bg-amber-50'
+                              }`}
+                            >
+                              <Volume2 className="h-3.5 w-3.5" />
+                              <span>
+                                {speakingAyahKey === `reader-${activeReaderSurah.number}-${ayah.nomorAyat}`
+                                  ? 'Henti'
+                                  : 'Arti'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void saveLastRead(
+                                  activeReaderSurah.number,
+                                  activeReaderSurah.nameLatin,
+                                  ayah.nomorAyat,
+                                )
+                              }
+                              className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                                isMarked
+                                  ? 'bg-[#044E3B] text-amber-200'
+                                  : 'border border-emerald-900/15 bg-[#FCF9F0] text-emerald-900 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {isMarked ? (
+                                <>
+                                  <BookmarkCheck className="h-3.5 w-3.5" />
+                                  <span>Ditandai</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Bookmark className="h-3.5 w-3.5" />
+                                  <span>Tandai</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
 
                         <p

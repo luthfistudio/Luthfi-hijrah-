@@ -30,6 +30,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { QURAN_SURAHS, type SurahMeta } from '../data/quranMeta';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import {
+  speakIndonesianMeaningAudio,
+  stopIndonesianMeaningAudio,
+} from '../lib/meaningAudio';
+import {
   fetchSurahFromNetwork,
   getCachedSurahNumbers,
   getSurahOffline,
@@ -69,55 +73,11 @@ function getAyahAudioUrl(surahNumber: number, ayahNumber: number, qariSlug: stri
 }
 
 function cancelIndonesianSpeech(): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch {
-    // ignore
-  }
+  stopIndonesianMeaningAudio();
 }
 
-function speakIndonesianMeaning(text: string): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      resolve();
-      return;
-    }
-    const clean = text.trim();
-    if (!clean) {
-      resolve();
-      return;
-    }
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-    const maxWait = Math.min(28000, Math.max(5000, clean.length * 140));
-    const timer = window.setTimeout(finish, maxWait);
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(clean);
-      utter.lang = 'id-ID';
-      utter.rate = 0.96;
-      const voices = window.speechSynthesis.getVoices();
-      const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
-      if (idVoice) utter.voice = idVoice;
-      utter.onend = () => {
-        window.clearTimeout(timer);
-        finish();
-      };
-      utter.onerror = () => {
-        window.clearTimeout(timer);
-        finish();
-      };
-      window.speechSynthesis.speak(utter);
-    } catch {
-      window.clearTimeout(timer);
-      finish();
-    }
-  });
+async function speakIndonesianMeaning(text: string): Promise<void> {
+  await speakIndonesianMeaningAudio(text);
 }
 
 export interface QuranJumpTarget {
@@ -175,9 +135,16 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
   });
 
   const [targetScrollAyah, setTargetScrollAyah] = useState<number | null>(null);
+  const [speakingOnlyAyah, setSpeakingOnlyAyah] = useState<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const rotatedDragRef = useRef<{
+    startX: number;
+    startY: number;
+    startScrollTop: number;
+    axis: 'none' | 'scroll' | 'swipe';
+  } | null>(null);
   const playbackRunIdRef = useRef(0);
   const playbackModeRef = useRef<'idle' | 'single' | 'per-ayat' | 'full'>('idle');
   const speakMeaningRef = useRef(false);
@@ -219,17 +186,23 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncSize = () => {
-      setWindowSize({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
+      const vv = window.visualViewport;
+      const width = Math.round(
+        vv?.width || document.documentElement.clientWidth || window.innerWidth,
+      );
+      const height = Math.round(
+        vv?.height || document.documentElement.clientHeight || window.innerHeight,
+      );
+      setWindowSize({ width, height });
     };
     syncSize();
     window.addEventListener('resize', syncSize);
     window.addEventListener('orientationchange', syncSize);
+    window.visualViewport?.addEventListener('resize', syncSize);
     return () => {
       window.removeEventListener('resize', syncSize);
       window.removeEventListener('orientationchange', syncSize);
+      window.visualViewport?.removeEventListener('resize', syncSize);
     };
   }, []);
 
@@ -327,6 +300,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
     setIsPaused(false);
     setPlayingAyah(null);
     setSpeakingMeaningNow(false);
+    setSpeakingOnlyAyah(null);
     setAudioError('');
     if (audioRef.current) {
       audioRef.current.onended = null;
@@ -336,6 +310,24 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
     }
     cancelIndonesianSpeech();
   }, []);
+
+  const handleSpeakSingleMeaning = async (ayah: QuranAyah) => {
+    if (speakingOnlyAyah === ayah.nomorAyat) {
+      cancelIndonesianSpeech();
+      setSpeakingOnlyAyah(null);
+      setSpeakingMeaningNow(false);
+      return;
+    }
+    stopAllAudio();
+    setSpeakingOnlyAyah(ayah.nomorAyat);
+    setSpeakingMeaningNow(true);
+    const runId = playbackRunIdRef.current;
+    await speakIndonesianMeaningAudio(ayah.teksIndonesia);
+    if (playbackRunIdRef.current === runId) {
+      setSpeakingOnlyAyah(null);
+      setSpeakingMeaningNow(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -457,13 +449,45 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
   const handleTouchStartSurah = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
-    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+    if (shouldRotate90 && scrollContainerRef.current) {
+      rotatedDragRef.current = {
+        startX: t.clientX,
+        startY: t.clientY,
+        startScrollTop: scrollContainerRef.current.scrollTop,
+        axis: 'none',
+      };
+    } else {
+      rotatedDragRef.current = null;
+    }
+  };
+
+  const handleTouchMoveRotated = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!shouldRotate90 || !rotatedDragRef.current || !scrollContainerRef.current) return;
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const drag = rotatedDragRef.current;
+    const dx = t.clientX - drag.startX;
+    const dy = t.clientY - drag.startY;
+    if (drag.axis === 'none') {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      // In 90deg clockwise rotation: screen X drag = local vertical scroll, screen Y drag = local horizontal swipe
+      drag.axis = Math.abs(dx) >= Math.abs(dy) * 0.85 ? 'scroll' : 'swipe';
+    }
+    if (drag.axis === 'scroll') {
+      // Dragging finger UP in rotated view (+clientX on portrait phone) scrolls DOWN (increase scrollTop)
+      scrollContainerRef.current.scrollTop = drag.startScrollTop + dx;
+    }
   };
 
   const handleTouchEndSurah = (e: React.TouchEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
+    const drag = rotatedDragRef.current;
     touchStartRef.current = null;
+    rotatedDragRef.current = null;
     if (!start || e.changedTouches.length !== 1) return;
+    if (drag?.axis === 'scroll') return;
     const rawDx = e.changedTouches[0].clientX - start.x;
     const rawDy = e.changedTouches[0].clientY - start.y;
     // When CSS-rotated 90deg, horizontal screen swipe maps along clientY
@@ -726,23 +750,30 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
     const rotatedBoxStyle: React.CSSProperties | undefined = shouldRotate90
       ? {
+          position: 'fixed',
+          top: '50%',
+          left: '50%',
+          flexShrink: 0,
           width: `${windowSize.height}px`,
           height: `${windowSize.width}px`,
-          transform: 'rotate(90deg)',
+          transform: 'translate(-50%, -50%) rotate(90deg)',
           transformOrigin: 'center center',
         }
       : undefined;
 
-    const innerScrollStyle: React.CSSProperties = {
-      WebkitOverflowScrolling: 'touch',
-      touchAction: 'pan-y',
-    };
+    const innerScrollStyle: React.CSSProperties = shouldRotate90
+      ? {
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'none',
+        }
+      : {
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'pan-y',
+        };
 
     const readerInnerContent = (
       <div
         key={`${selectedSurah.number}-${pageTurn.seq}`}
-        onTouchStart={handleTouchStartSurah}
-        onTouchEnd={handleTouchEndSurah}
         className={`${isWideMode ? 'w-full max-w-none space-y-3' : 'space-y-5'} ${
           pageTurn.seq > 0
             ? pageTurn.dir === 'next'
@@ -1099,7 +1130,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
               <div
                 className={
                   landscapeMode
-                    ? 'bg-[#FCF9F0] px-5 py-4 sm:px-8 sm:py-5'
+                    ? 'w-full bg-[#FCF9F0] px-3 py-3 sm:px-5 sm:py-4'
                     : `rounded-[20px] border border-amber-600/30 bg-[#FCF9F0] ${
                         isWideMode ? 'px-5 py-5' : 'px-4 py-6 sm:px-8 sm:py-8'
                       }`
@@ -1246,6 +1277,19 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                               </button>
                               <button
                                 type="button"
+                                onClick={() => void handleSpeakSingleMeaning(ayah)}
+                                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                                  speakingOnlyAyah === ayah.nomorAyat
+                                    ? 'bg-amber-400 text-emerald-950'
+                                    : 'border border-amber-700/25 bg-white/80 text-emerald-900 hover:bg-amber-50'
+                                }`}
+                                title="Dengar terjemahan bahasa Indonesia"
+                              >
+                                <Volume2 className="h-3.5 w-3.5" />
+                                <span>{speakingOnlyAyah === ayah.nomorAyat ? 'Henti Arti' : 'Arti'}</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() =>
                                   void saveLastRead(
                                     selectedSurah.number,
@@ -1372,6 +1416,20 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
                           <button
                             type="button"
+                            onClick={() => void handleSpeakSingleMeaning(ayah)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                              speakingOnlyAyah === ayah.nomorAyat
+                                ? 'bg-amber-400 text-emerald-950'
+                                : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-amber-50'
+                            }`}
+                            title="Dengar arti ayat dalam bahasa Indonesia"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                            <span>{speakingOnlyAyah === ayah.nomorAyat ? 'Henti Arti' : 'Dengar Arti'}</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() =>
                               void saveLastRead(
                                 selectedSurah.number,
@@ -1463,46 +1521,27 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
     if (landscapeMode) {
       return (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#FCF9F0] overflow-hidden">
+        <div className="fixed inset-0 z-[9999] bg-[#FCF9F0] overflow-hidden">
           <div
             style={rotatedBoxStyle}
             className={
               shouldRotate90
-                ? 'relative flex flex-col overflow-hidden bg-[#FCF9F0]'
+                ? 'flex flex-col overflow-hidden bg-[#FCF9F0]'
                 : 'relative flex h-full w-full flex-col overflow-hidden bg-[#FCF9F0]'
             }
           >
-            {/* Pure Full-Screen Scrollable Reading Surface — ZERO permanent top/bottom bars */}
+            {/* Pure Full-Screen Scrollable Reading Surface — fills 100% edge-to-edge */}
             <div
               ref={scrollContainerRef}
               style={innerScrollStyle}
+              onTouchStart={handleTouchStartSurah}
+              onTouchMove={handleTouchMoveRotated}
+              onTouchEnd={handleTouchEndSurah}
               className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FCF9F0] ${
-                readerMode === 'mushaf' ? 'p-0' : 'px-4 py-4'
+                readerMode === 'mushaf' ? 'p-0 pb-14' : 'px-3 py-3 pb-16'
               }`}
             >
               {readerInnerContent}
-            </div>
-
-            {/* Minimal translucent floating corner trigger (controls + instant exit) */}
-            <div className="absolute top-2.5 right-2.5 z-40 flex items-center gap-1.5 opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity">
-              <button
-                type="button"
-                onClick={() => setShowLandscapeControls((v) => !v)}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-amber-400/50 bg-[#044E3B]/85 text-amber-100 shadow-md cursor-pointer"
-                aria-label="Kontrol baca lanskap"
-                title="Pengaturan Lanskap"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={exitLandscapeMode}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-amber-400/50 bg-[#044E3B]/85 text-amber-100 shadow-md cursor-pointer"
-                aria-label="Keluar mode lanskap"
-                title="Keluar Lanskap"
-              >
-                <Minimize2 className="h-4 w-4" />
-              </button>
             </div>
 
             {/* On-demand floating controls drawer (only shown when user taps the tiny settings icon) */}
@@ -1564,6 +1603,17 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                       }`}
                     >
                       Arti
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={speakMeaning}
+                      onClick={() => setSpeakMeaning((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        speakMeaning ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/70 text-emerald-100'
+                      }`}
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>Baca Arti: {speakMeaning ? 'ON' : 'OFF'}</span>
                     </button>
                     {(['normal', 'large', 'xlarge'] as const).map((sz) => (
                       <button
@@ -1672,11 +1722,43 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
               </div>
             )}
           </div>
+
+          {/* Minimal translucent floating buttons tucked cleanly in the outer bottom-right corner */}
+          {!showLandscapeControls && (
+            <div className="fixed bottom-4 right-3 z-[10000] flex flex-col items-center gap-2 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity">
+              <button
+                type="button"
+                onClick={() => setShowLandscapeControls(true)}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/55 bg-[#044E3B]/90 text-amber-100 shadow-lg cursor-pointer"
+                aria-label="Kontrol baca lanskap"
+                title="Pengaturan Lanskap"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={exitLandscapeMode}
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/55 bg-[#044E3B]/90 text-amber-100 shadow-lg cursor-pointer"
+                aria-label="Keluar mode lanskap"
+                title="Keluar Lanskap"
+              >
+                <Minimize2 className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       );
     }
 
-    return <div className="space-y-5">{readerInnerContent}</div>;
+    return (
+      <div
+        className="space-y-5"
+        onTouchStart={handleTouchStartSurah}
+        onTouchEnd={handleTouchEndSurah}
+      >
+        {readerInnerContent}
+      </div>
+    );
   }
 
   return (
