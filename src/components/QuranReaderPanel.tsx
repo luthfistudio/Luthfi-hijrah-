@@ -20,9 +20,11 @@ import {
   Search,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Square,
   Type,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { QURAN_SURAHS, type SurahMeta } from '../data/quranMeta';
@@ -145,6 +147,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
   // Landscape & Fullscreen reading mode (wide layout + automatic 90deg CSS rotation if OS stays portrait)
   const [landscapeMode, setLandscapeMode] = useState(false);
+  const [showLandscapeControls, setShowLandscapeControls] = useState(false);
   const [rotateForce, setRotateForce] = useState<'auto' | 'rotated' | 'normal'>('auto');
   const [windowSize, setWindowSize] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
@@ -237,6 +240,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
   const exitLandscapeMode = useCallback(() => {
     setLandscapeMode(false);
+    setShowLandscapeControls(false);
     setRotateForce('auto');
     try {
       const orientationObj = window.screen?.orientation as
@@ -257,6 +261,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
   const enterLandscapeMode = useCallback(async () => {
     setRotateForce('auto');
+    setShowLandscapeControls(false);
     setLandscapeMode(true);
     try {
       if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
@@ -279,14 +284,23 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
   useEffect(() => {
     if (!landscapeMode) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        exitLandscapeMode();
+        if (showLandscapeControls) {
+          setShowLandscapeControls(false);
+        } else {
+          exitLandscapeMode();
+        }
       }
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [exitLandscapeMode, landscapeMode]);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [exitLandscapeMode, landscapeMode, showLandscapeControls]);
 
   const cachedSet = useMemo(() => new Set(cachedSurahs), [cachedSurahs]);
 
@@ -737,13 +751,10 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
             : ''
         }`}
       >
-          {/* Top Control Bar */}
+          {/* Top Control Bar (hidden in full-screen Landscape mode unless user opens control overlay) */}
+          {!landscapeMode && (
           <div
-            className={`flex flex-wrap items-center justify-between gap-2.5 border border-emerald-900/15 bg-[#044E3B] text-white ${
-              landscapeMode
-                ? 'sticky top-0 z-30 rounded-2xl px-3.5 py-2.5 shadow-md'
-                : 'rounded-2xl p-4 sm:p-5'
-            }`}
+            className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-900/15 bg-[#044E3B] p-4 sm:p-5 text-white"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -915,13 +926,11 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
               </button>
             </div>
           </div>
+          )}
 
-          {/* Compact Murottal Audio Bar */}
-          <div
-            className={`rounded-2xl border border-amber-500/30 bg-white space-y-2.5 ${
-              landscapeMode ? 'px-3.5 py-2.5' : 'p-3.5 sm:p-4'
-            }`}
-          >
+          {/* Compact Murottal Audio Bar (hidden in pure full-screen Landscape mode) */}
+          {!landscapeMode && (
+          <div className="rounded-2xl border border-amber-500/30 bg-white p-3.5 sm:p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
                 <Volume2 className="h-4 w-4 shrink-0" />
@@ -1064,6 +1073,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
             {audioError && <p className="text-xs text-red-700">{audioError}</p>}
           </div>
+          )}
 
           {loading && (
             <div className="rounded-2xl border border-emerald-900/10 bg-white p-10 text-center text-sm text-emerald-900/70">
@@ -1079,11 +1089,21 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
           {/* MUSHAF MODE: Full-width Warm Mushaf Frame (Zero bottom popup, shows ALL ayahs, inline Latin/Arti when toggled) */}
           {!loading && !errorMsg && ayahs.length > 0 && readerMode === 'mushaf' && (
-            <div className="w-full rounded-[26px] border-2 border-amber-700/35 bg-[#FBF6EA] p-2 sm:p-4 shadow-md">
+            <div
+              className={
+                landscapeMode
+                  ? 'w-full min-h-full bg-[#FCF9F0]'
+                  : 'w-full rounded-[26px] border-2 border-amber-700/35 bg-[#FBF6EA] p-2 sm:p-4 shadow-md'
+              }
+            >
               <div
-                className={`rounded-[20px] border border-amber-600/30 bg-[#FCF9F0] ${
-                  isWideMode ? 'px-5 py-5' : 'px-4 py-6 sm:px-8 sm:py-8'
-                }`}
+                className={
+                  landscapeMode
+                    ? 'bg-[#FCF9F0] px-5 py-4 sm:px-8 sm:py-5'
+                    : `rounded-[20px] border border-amber-600/30 bg-[#FCF9F0] ${
+                        isWideMode ? 'px-5 py-5' : 'px-4 py-6 sm:px-8 sm:py-8'
+                      }`
+                }
               >
                 {/* Ornate Traditional Mushaf Surah Title Plaque */}
                 <div
@@ -1118,9 +1138,11 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
                 {!showInlineDetailsInMushaf ? (
                   <>
-                    <p className="mb-4 text-center text-[11px] text-emerald-900/60">
-                      Ketuk ayat untuk mendengarkan suara, atau ketuk nomor ayat ﴿١﴾ untuk menandai terakhir dibaca. Aktifkan tombol <span className="font-semibold text-emerald-900">Latin</span> / <span className="font-semibold text-emerald-900">Arti</span> di atas bila ingin menampilkan bacaan Latin &amp; terjemahan.
-                    </p>
+                    {!landscapeMode && (
+                      <p className="mb-4 text-center text-[11px] text-emerald-900/60">
+                        Ketuk ayat untuk mendengarkan suara, atau ketuk nomor ayat ﴿١﴾ untuk menandai terakhir dibaca. Aktifkan tombol <span className="font-semibold text-emerald-900">Latin</span> / <span className="font-semibold text-emerald-900">Arti</span> di atas bila ingin menampilkan bacaan Latin &amp; terjemahan.
+                      </p>
+                    )}
                     {/* Pure Flowing Mushaf RTL Text with ALL Ayahs */}
                     <div
                       dir="rtl"
@@ -1404,7 +1426,8 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
             </div>
           )}
 
-          {/* Swipe / Button Navigation to Adjacent Surah */}
+          {/* Swipe / Button Navigation to Adjacent Surah (hidden in pure full-screen Landscape mode) */}
+          {!landscapeMode && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-900/10 bg-white px-4 py-3">
             <button
               type="button"
@@ -1414,7 +1437,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
             >
               <ChevronLeft className="h-4 w-4 shrink-0" />
               <span className="truncate">
-                {prevSurahMeta ? `${prevSurahMeta.number}. ${prevSurahMeta.nameLatin}` : 'Awal Al-Qur\'an'}
+                {prevSurahMeta ? `${prevSurahMeta.number}. ${prevSurahMeta.nameLatin}` : "Awal Al-Qur'an"}
               </span>
             </button>
 
@@ -1429,52 +1452,225 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
               className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer disabled:opacity-40"
             >
               <span className="truncate">
-                {nextSurahMeta ? `${nextSurahMeta.number}. ${nextSurahMeta.nameLatin}` : 'Akhir Al-Qur\'an'}
+                {nextSurahMeta ? `${nextSurahMeta.number}. ${nextSurahMeta.nameLatin}` : "Akhir Al-Qur'an"}
               </span>
               <ChevronRight className="h-4 w-4 shrink-0" />
             </button>
           </div>
+          )}
       </div>
     );
 
     if (landscapeMode) {
       return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#F4EBD7] overflow-hidden">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#FCF9F0] overflow-hidden">
           <div
             style={rotatedBoxStyle}
             className={
               shouldRotate90
-                ? 'flex flex-col overflow-hidden bg-[#F4EBD7]'
-                : 'flex h-full w-full flex-col overflow-hidden bg-[#F4EBD7]'
+                ? 'relative flex flex-col overflow-hidden bg-[#FCF9F0]'
+                : 'relative flex h-full w-full flex-col overflow-hidden bg-[#FCF9F0]'
             }
           >
+            {/* Pure Full-Screen Scrollable Reading Surface — ZERO permanent top/bottom bars */}
             <div
               ref={scrollContainerRef}
               style={innerScrollStyle}
-              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3 pb-16"
+              className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain bg-[#FCF9F0] ${
+                readerMode === 'mushaf' ? 'p-0' : 'px-4 py-4'
+              }`}
             >
               {readerInnerContent}
             </div>
 
-            {/* Compact floating scroll helper for rotated WebView */}
-            <div className="pointer-events-auto absolute bottom-3 right-3 z-40 flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-[#044E3B]/90 px-2 py-1 text-amber-100 shadow-lg">
+            {/* Minimal translucent floating corner trigger (controls + instant exit) */}
+            <div className="absolute top-2.5 right-2.5 z-40 flex items-center gap-1.5 opacity-45 hover:opacity-100 focus-within:opacity-100 transition-opacity">
               <button
                 type="button"
-                onClick={() => scrollByStep(-280)}
-                className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-emerald-800 cursor-pointer"
-                aria-label="Gulir ke atas"
+                onClick={() => setShowLandscapeControls((v) => !v)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-amber-400/50 bg-[#044E3B]/85 text-amber-100 shadow-md cursor-pointer"
+                aria-label="Kontrol baca lanskap"
+                title="Pengaturan Lanskap"
               >
-                <ChevronUp className="h-4 w-4" />
+                <SlidersHorizontal className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => scrollByStep(280)}
-                className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-emerald-800 cursor-pointer"
-                aria-label="Gulir ke bawah"
+                onClick={exitLandscapeMode}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-amber-400/50 bg-[#044E3B]/85 text-amber-100 shadow-md cursor-pointer"
+                aria-label="Keluar mode lanskap"
+                title="Keluar Lanskap"
               >
-                <ChevronDown className="h-4 w-4" />
+                <Minimize2 className="h-4 w-4" />
               </button>
             </div>
+
+            {/* On-demand floating controls drawer (only shown when user taps the tiny settings icon) */}
+            {showLandscapeControls && (
+              <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+                <div className="w-full max-w-xl rounded-2xl border border-amber-500/40 bg-[#033A2C] p-4 text-white shadow-2xl space-y-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-amber-400/20 pb-2">
+                    <div>
+                      <p className="text-[10px] font-semibold text-amber-300">
+                        Luthfi Hijrah · Mode Lanskap Full Layar
+                      </p>
+                      <h3 className="font-display text-xl font-bold">
+                        QS. {selectedSurah.nameLatin} ({selectedSurah.ayatCount} Ayat)
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowLandscapeControls(false)}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/35 bg-emerald-950/60 text-amber-100 hover:bg-emerald-900 cursor-pointer"
+                      aria-label="Tutup panel kontrol"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode('mushaf')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        readerMode === 'mushaf' ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/70 text-emerald-100'
+                      }`}
+                    >
+                      Mushaf
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchMode('terjemah')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        readerMode === 'terjemah' ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/70 text-emerald-100'
+                      }`}
+                    >
+                      Per Ayat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLatin((v) => !v)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        showLatin ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/70 text-emerald-100'
+                      }`}
+                    >
+                      Latin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMeaning((v) => !v)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                        showMeaning ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/70 text-emerald-100'
+                      }`}
+                    >
+                      Arti
+                    </button>
+                    {(['normal', 'large', 'xlarge'] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setFontScale(sz)}
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                          fontScale === sz ? 'bg-white text-emerald-950' : 'bg-emerald-950/70 text-emerald-100'
+                        }`}
+                      >
+                        {sz === 'normal' ? 'A-' : sz === 'large' ? 'A' : 'A+'}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRotateForce((prev) => {
+                          if (prev === 'auto') return shouldRotate90 ? 'normal' : 'rotated';
+                          return prev === 'rotated' ? 'normal' : 'rotated';
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300/40 bg-emerald-950/70 px-2.5 py-1.5 text-xs font-semibold text-amber-100 cursor-pointer"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      <span>Putar 90°</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-400/20 pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleToggleFullSurah();
+                        setShowLandscapeControls(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-emerald-950 cursor-pointer"
+                    >
+                      {playbackMode === 'full' && !isPaused ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      <span>{playbackMode === 'full' && !isPaused ? 'Jeda' : 'Putar Full Surah'}</span>
+                    </button>
+                    {playbackMode !== 'idle' && (
+                      <button
+                        type="button"
+                        onClick={stopAllAudio}
+                        className="inline-flex items-center gap-1 rounded-lg bg-red-600/85 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        <span>Stop</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => scrollByStep(-320)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-950/70 px-2.5 py-1.5 text-xs font-semibold text-amber-100 cursor-pointer"
+                    >
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      <span>Atas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollByStep(320)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-950/70 px-2.5 py-1.5 text-xs font-semibold text-amber-100 cursor-pointer"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      <span>Bawah</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!prevSurahMeta}
+                        onClick={() => {
+                          navigateAdjacentSurah('prev');
+                          setShowLandscapeControls(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-950/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        <span>{prevSurahMeta ? prevSurahMeta.nameLatin : 'Awal'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!nextSurahMeta}
+                        onClick={() => {
+                          navigateAdjacentSurah('next');
+                          setShowLandscapeControls(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-950/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-100 disabled:opacity-40 cursor-pointer"
+                      >
+                        <span>{nextSurahMeta ? nextSurahMeta.nameLatin : 'Akhir'}</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={exitLandscapeMode}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-emerald-950 px-3 py-1.5 text-xs font-semibold text-amber-200 cursor-pointer"
+                    >
+                      <Minimize2 className="h-3.5 w-3.5" />
+                      <span>Keluar Lanskap</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       );

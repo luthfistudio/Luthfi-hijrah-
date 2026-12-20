@@ -894,6 +894,10 @@ const widgetReceiversXml = `
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_AYAH" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quran_info" />
@@ -941,6 +945,10 @@ const quranReceiverXml = `
             android:label="Al-Qur'an · Luthfi Hijrah">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_AYAH" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

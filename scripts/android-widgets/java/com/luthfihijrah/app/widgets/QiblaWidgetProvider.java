@@ -25,7 +25,7 @@ public class QiblaWidgetProvider extends AppWidgetProvider {
     IslamicWidgetHelper.QiblaInfo qi = IslamicWidgetHelper.computeQibla(city.lat, city.lng);
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_qibla);
-    views.setTextViewText(R.id.widget_qibla_city, "Arah Kiblat · " + city.name);
+    views.setTextViewText(R.id.widget_qibla_city, "Luthfi Hijrah · Kiblat · " + city.name);
     views.setTextViewText(
         R.id.widget_qibla_bearing,
         String.format(Locale.US, "%.1f° · %s", qi.bearingDeg, qi.cardinal));

@@ -1,16 +1,24 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Coordinates, Qibla } from 'adhan';
 import {
+  Bookmark,
+  BookmarkCheck,
   BookOpen,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Compass,
   Copy,
   Download,
+  Languages,
+  Maximize2,
+  Minimize2,
   Pin,
   RefreshCw,
   ScrollText,
   Smartphone,
+  Type,
   Volume2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -36,7 +44,13 @@ import {
   type NativeWidgetKind,
   type NativeWidgetStatus,
 } from '../lib/nativeWidgetBridge';
-import { getCachedSurahNumbers, getSurahOffline } from '../lib/offlineQuran';
+import {
+  fetchSurahFromNetwork,
+  getCachedSurahNumbers,
+  getSurahOffline,
+  saveSurahOffline,
+  type QuranAyah,
+} from '../lib/offlineQuran';
 
 export interface WidgetPrayerEntry {
   key: string;
@@ -77,6 +91,36 @@ const DEFAULT_QURAN_PREVIEW = {
 const KAABA_LAT = 21.422487;
 const KAABA_LNG = 39.826206;
 
+function normalizeDeg(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function unwrapAngle(prev: number, next: number): number {
+  const delta = ((normalizeDeg(next) - normalizeDeg(prev) + 540) % 360) - 180;
+  return prev + delta;
+}
+
+function getScreenOrientationAngle(): number {
+  if (typeof window === 'undefined') return 0;
+  const screenAngle = window.screen?.orientation?.angle;
+  if (typeof screenAngle === 'number' && !Number.isNaN(screenAngle)) {
+    return screenAngle;
+  }
+  const legacyAngle = (window as Window & { orientation?: number }).orientation;
+  if (typeof legacyAngle === 'number' && !Number.isNaN(legacyAngle)) {
+    return legacyAngle;
+  }
+  return 0;
+}
+
+function toArabicDigits(num: number): string {
+  const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(num)
+    .split('')
+    .map((d) => digits[Number(d)] ?? d)
+    .join('');
+}
+
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const R = 6371;
@@ -99,7 +143,7 @@ function getCardinalLabel(deg: number): string {
     'Barat',
     'Barat Laut',
   ];
-  return dirs[Math.round(deg / 45) % 8];
+  return dirs[Math.round(normalizeDeg(deg) / 45) % 8];
 }
 
 export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
@@ -114,7 +158,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   onOpenIbadahTool,
   onOpenQuranSurah,
 }) => {
-  const { lastRead } = useAuth();
+  const { lastRead, saveLastRead } = useAuth();
   const dateKey = getLocalDateKey(now);
   const [shuffleSalt, setShuffleSalt] = useState(0);
   const [bundle, setBundle] = useState<DailyInspirationBundle | null>(null);
@@ -131,6 +175,20 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   });
   const [pinFeedback, setPinFeedback] = useState<string>('');
   const { apkRelease, downloadApk } = usePWAInstall();
+
+  // Full-Screen Al-Qur'an Reader directly inside the Widget
+  const [widgetReaderOpen, setWidgetReaderOpen] = useState(false);
+  const [readerSurahNum, setReaderSurahNum] = useState<number>(lastRead?.surahNumber || 1);
+  const [readerAyahs, setReaderAyahs] = useState<QuranAyah[]>([]);
+  const [readerLoading, setReaderLoading] = useState(false);
+  const [readerError, setReaderError] = useState('');
+  const [readerShowLatin, setReaderShowLatin] = useState(false);
+  const [readerShowMeaning, setReaderShowMeaning] = useState(true);
+  const [readerFontScale, setReaderFontScale] = useState<'normal' | 'large' | 'xlarge'>('large');
+  const readerScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const hasAbsoluteRef = useRef<boolean>(false);
+  const smoothedHeadingRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -187,6 +245,64 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     };
   }, [lastRead?.ayahNumber, lastRead?.surahName, lastRead?.surahNumber]);
 
+  const loadWidgetReaderSurah = useCallback(async (surahNum: number, scrollToAyah?: number) => {
+    setReaderSurahNum(surahNum);
+    setReaderError('');
+    setReaderLoading(true);
+    try {
+      let list = await getSurahOffline(surahNum);
+      if (!list || list.length === 0) {
+        list = await fetchSurahFromNetwork(surahNum);
+        if (list && list.length > 0) {
+          await saveSurahOffline(surahNum, list);
+        }
+      }
+      if (list && list.length > 0) {
+        setReaderAyahs(list);
+        if (scrollToAyah) {
+          window.setTimeout(() => {
+            const el = document.getElementById(`widget-ayah-${scrollToAyah}`);
+            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        } else {
+          readerScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+        }
+      } else {
+        setReaderAyahs([]);
+        setReaderError('Surah ini belum tersimpan offline. Hubungkan internet lalu coba lagi.');
+      }
+    } catch {
+      setReaderAyahs([]);
+      setReaderError('Mode offline aktif dan surah ini belum tersimpan di perangkat.');
+    } finally {
+      setReaderLoading(false);
+    }
+  }, []);
+
+  const openFullScreenWidgetReader = useCallback(
+    (surahNum?: number, ayahNum?: number) => {
+      const targetSurah = surahNum || quranPreview.surahNumber || 1;
+      const targetAyah = ayahNum || (surahNum ? 1 : quranPreview.ayahNumber);
+      setWidgetReaderOpen(true);
+      void loadWidgetReaderSurah(targetSurah, targetAyah);
+    },
+    [loadWidgetReaderSurah, quranPreview.ayahNumber, quranPreview.surahNumber],
+  );
+
+  useEffect(() => {
+    if (!widgetReaderOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWidgetReaderOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [widgetReaderOpen]);
+
   const handlePinWidget = async (kind: NativeWidgetKind, label: string) => {
     setPinFeedback('');
     const result = await pinNativeAndroidWidget(kind);
@@ -227,22 +343,48 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     };
   }, [dateKey, shuffleSalt]);
 
-  // Listen to compass orientation on mobile when granted
+  // Listen to compass orientation with absolute-heading guard & smoothing
   useEffect(() => {
-    const handleOrientation = (event: DeviceOrientationEvent) => {
+    const applyHeading = (rawHeading: number, isAbsolute: boolean) => {
+      if (!isAbsolute && hasAbsoluteRef.current) return;
+      if (isAbsolute) hasAbsoluteRef.current = true;
+      const adjusted = normalizeDeg(rawHeading + getScreenOrientationAngle());
+      const prev = smoothedHeadingRef.current;
+      const next =
+        prev === null
+          ? adjusted
+          : prev + (((adjusted - normalizeDeg(prev) + 540) % 360) - 180) * 0.25;
+      smoothedHeadingRef.current = next;
+      setSensorHeading(normalizeDeg(next));
+    };
+
+    const handleAbsolute = (event: DeviceOrientationEvent) => {
       const webkitHeading = (event as DeviceOrientationEvent & { webkitCompassHeading?: number })
         .webkitCompassHeading;
       if (typeof webkitHeading === 'number' && !Number.isNaN(webkitHeading)) {
-        setSensorHeading(webkitHeading);
+        applyHeading(webkitHeading, true);
       } else if (typeof event.alpha === 'number' && !Number.isNaN(event.alpha)) {
-        setSensorHeading((360 - event.alpha) % 360);
+        applyHeading(360 - event.alpha, true);
       }
     };
-    window.addEventListener('deviceorientationabsolute', handleOrientation as EventListener, true);
-    window.addEventListener('deviceorientation', handleOrientation, true);
+
+    const handleRelative = (event: DeviceOrientationEvent) => {
+      const webkitHeading = (event as DeviceOrientationEvent & { webkitCompassHeading?: number })
+        .webkitCompassHeading;
+      if (typeof webkitHeading === 'number' && !Number.isNaN(webkitHeading)) {
+        applyHeading(webkitHeading, true);
+      } else if (event.absolute === true && typeof event.alpha === 'number' && !Number.isNaN(event.alpha)) {
+        applyHeading(360 - event.alpha, true);
+      } else if (!hasAbsoluteRef.current && typeof event.alpha === 'number' && !Number.isNaN(event.alpha)) {
+        applyHeading(360 - event.alpha, false);
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
+    window.addEventListener('deviceorientation', handleRelative, true);
     return () => {
-      window.removeEventListener('deviceorientationabsolute', handleOrientation as EventListener, true);
-      window.removeEventListener('deviceorientation', handleOrientation, true);
+      window.removeEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
+      window.removeEventListener('deviceorientation', handleRelative, true);
     };
   }, []);
 
@@ -255,7 +397,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
 
   const qiblaBearing = useMemo(() => {
     const coords = new Coordinates(selectedCity.lat, selectedCity.lng);
-    return Qibla(coords);
+    return normalizeDeg(Qibla(coords));
   }, [selectedCity.lat, selectedCity.lng]);
 
   const kaabaDistanceKm = useMemo(
@@ -268,10 +410,14 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     [prayers],
   );
 
-  const compassDialRotation = sensorHeading !== null ? -sensorHeading : 0;
-  const relativeAngle =
-    sensorHeading !== null ? ((qiblaBearing - sensorHeading + 540) % 360) - 180 : null;
-  const isAligned = relativeAngle !== null && Math.abs(relativeAngle) <= 6;
+  const activeHeading = sensorHeading !== null ? sensorHeading : 0;
+  const relativeAngle = ((qiblaBearing - activeHeading + 540) % 360) - 180;
+  const isAligned = sensorHeading !== null && Math.abs(relativeAngle) <= 6;
+
+  const dialRotationRef = useRef<number>(-activeHeading);
+  dialRotationRef.current = unwrapAngle(dialRotationRef.current, -activeHeading);
+  const arrowRotationRef = useRef<number>(qiblaBearing - activeHeading);
+  arrowRotationRef.current = unwrapAngle(arrowRotationRef.current, qiblaBearing - activeHeading);
 
   const handleCopyContent = async () => {
     if (!bundle) return;
@@ -303,16 +449,27 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     }
   };
 
+  const activeReaderSurah = useMemo(
+    () => QURAN_SURAHS.find((s) => s.number === readerSurahNum) || QURAN_SURAHS[0],
+    [readerSurahNum],
+  );
+  const readerArabicClass =
+    readerFontScale === 'xlarge'
+      ? 'text-3xl sm:text-4xl leading-[2.9]'
+      : readerFontScale === 'large'
+        ? 'text-2xl sm:text-3xl leading-[2.7]'
+        : 'text-xl sm:text-2xl leading-[2.55]';
+
   return (
-    <section aria-label="Widget Layar Utama Otomatis" className="space-y-4">
+    <section aria-label="Widget Layar Utama Otomatis Luthfi Hijrah" className="space-y-4">
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h2 className="font-display text-2xl font-bold text-emerald-950">
-            Widget Layar Utama
+            Widget Luthfi Hijrah
           </h2>
           <p className="text-xs text-emerald-900/65">
-            Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa, Kiblat &amp; Al-Qur&apos;an
+            Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa, Kiblat &amp; Al-Qur&apos;an Full Layar
           </p>
         </div>
 
@@ -331,7 +488,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           <p className="font-bold text-sm text-emerald-950">
             {widgetStatus.isNativeAndroid
               ? widgetStatus.supported
-                ? "Pasang 5 Widget Luthfi Hijrah ke Layar Utama HP"
+                ? 'Pasang 5 Widget Luthfi Hijrah ke Layar Utama HP'
                 : 'Pembaruan APK Diperlukan untuk Widget Layar Utama'
               : 'Anda Membuka Versi Web / PWA (Bukan APK Android)'}
           </p>
@@ -402,7 +559,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
         </div>
       )}
 
-      {/* 5 Live Auto-Updating Widgets Grid */}
+      {/* 5 Live Auto-Updating Branded Widgets Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Widget 1: Jadwal Adzan */}
         <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-[#033A2C] p-5 text-white">
@@ -410,7 +567,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-amber-300">
-                  Widget Jadwal Adzan · {selectedCity.name}
+                  Luthfi Hijrah · Jadwal Adzan · {selectedCity.name}
                 </p>
                 <div className="mt-1 flex items-baseline gap-2.5">
                   <h3 className="font-display text-2xl font-bold text-white truncate">
@@ -456,8 +613,8 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/15 pt-3 text-xs">
-            <span className="text-[11px] text-emerald-100/75 truncate">
-              Update otomatis sesuai koordinat
+            <span className="text-[11px] font-semibold tracking-wide text-amber-200/80 truncate">
+              Luthfi Hijrah
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -486,7 +643,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium text-amber-700">
-                  Widget Kalender · Update Harian
+                  Luthfi Hijrah · Kalender Hijriyah
                 </p>
                 <h3 className="mt-1 font-display text-2xl font-bold text-emerald-950">
                   {todayHijri.formatted}
@@ -517,7 +674,9 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
-            <span className="text-[11px] text-emerald-900/60">Kalender Ummul Qura</span>
+            <span className="text-[11px] font-semibold tracking-wide text-amber-800/80">
+              Luthfi Hijrah · Ummul Qura
+            </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -547,14 +706,14 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
                 <ScrollText className="h-4 w-4 text-amber-700" />
-                <span>Inspirasi Harian · {dateKey}</span>
+                <span>Luthfi Hijrah · Inspirasi · {dateKey}</span>
               </div>
 
               {/* Functional Segmented Selector */}
               <div className="inline-flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1">
                 {(
                   [
-                    { id: 'ayat', label: "Ayat" },
+                    { id: 'ayat', label: 'Ayat' },
                     { id: 'hadith', label: 'Hadits' },
                     { id: 'doa', label: 'Doa' },
                   ] as const
@@ -678,12 +837,12 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           </div>
         </article>
 
-        {/* Widget 4: Kompas Kiblat Mini */}
+        {/* Widget 4: Kompas Kiblat Mini (Separated True-North Dial + Direct Qibla Arrow) */}
         <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-white p-5 text-emerald-950">
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
               <p className="text-[11px] font-medium text-amber-700">
-                Widget Arah Kiblat · {selectedCity.name}
+                Luthfi Hijrah · Arah Kiblat · {selectedCity.name}
               </p>
               <div className="flex items-baseline gap-2">
                 <h3 className="font-mono text-3xl font-bold tabular-nums text-emerald-950">
@@ -700,51 +859,75 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 {sensorHeading !== null
                   ? isAligned
                     ? 'Ponsel tepat menghadap Kiblat'
-                    : `Putar ${Math.abs(Math.round(relativeAngle || 0))}° menuju ikon Ka'bah`
-                  : 'Arah jarum emas menunjukkan arah Ka’bah'}
+                    : `Putar ${Math.abs(Math.round(relativeAngle))}° ke ${relativeAngle > 0 ? 'kanan' : 'kiri'}`
+                  : 'Jarum emas menunjuk arah Ka’bah'}
               </p>
             </div>
 
-            {/* Compact Live SVG Compass */}
+            {/* Dual-Layer Live SVG Compass (zero nested-transform arrow glitches) */}
             <div className="relative h-24 w-24 shrink-0">
               <svg
                 viewBox="0 0 120 120"
-                className="h-full w-full transition-transform duration-200 ease-out"
-                style={{ transform: `rotate(${compassDialRotation}deg)` }}
-                aria-label={`Kompas Kiblat ${qiblaBearing.toFixed(1)} derajat`}
+                className="absolute inset-0 h-full w-full transition-transform duration-150 ease-out"
+                style={{
+                  transform: `rotate(${dialRotationRef.current}deg)`,
+                  transformOrigin: '50% 50%',
+                }}
               >
-                <circle cx="60" cy="60" r="54" fill="#033A2C" stroke="#D4AF37" strokeWidth="2" />
-                <text x="60" y="18" textAnchor="middle" fill="#FCD34D" fontSize="9" fontWeight="700">
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="54"
+                  fill="#033A2C"
+                  stroke={isAligned ? '#34D399' : '#D4AF37'}
+                  strokeWidth={isAligned ? '3' : '2'}
+                />
+                <polygon points="60,8 56,14 64,14" fill="#F87171" />
+                <text x="60" y="24" textAnchor="middle" fill="#FCA5A5" fontSize="9" fontWeight="700">
                   U
                 </text>
                 <text x="103" y="63" textAnchor="middle" fill="#D1FAE5" fontSize="8" fontWeight="600">
                   T
                 </text>
-                <text x="60" y="109" textAnchor="middle" fill="#D1FAE5" fontSize="8" fontWeight="600">
+                <text x="60" y="108" textAnchor="middle" fill="#D1FAE5" fontSize="8" fontWeight="600">
                   S
                 </text>
                 <text x="17" y="63" textAnchor="middle" fill="#D1FAE5" fontSize="8" fontWeight="600">
                   B
                 </text>
-                <g transform={`rotate(${qiblaBearing} 60 60)`}>
-                  <line
-                    x1="60"
-                    y1="60"
-                    x2="60"
-                    y2="24"
-                    stroke="#FBBF24"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <polygon points="60,17 54,28 66,28" fill="#FBBF24" />
-                </g>
-                <circle cx="60" cy="60" r="5" fill="#FBBF24" />
+              </svg>
+
+              <svg
+                viewBox="0 0 120 120"
+                className="absolute inset-0 h-full w-full pointer-events-none transition-transform duration-150 ease-out"
+                style={{
+                  transform: `rotate(${arrowRotationRef.current}deg)`,
+                  transformOrigin: '50% 50%',
+                }}
+                aria-label={`Panah Kiblat ${qiblaBearing.toFixed(1)} derajat`}
+              >
+                <line
+                  x1="60"
+                  y1="60"
+                  x2="60"
+                  y2="25"
+                  stroke={isAligned ? '#34D399' : '#FBBF24'}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points="60,15 53,28 67,28"
+                  fill={isAligned ? '#34D399' : '#FBBF24'}
+                />
+                <circle cx="60" cy="60" r="5" fill={isAligned ? '#34D399' : '#FBBF24'} />
               </svg>
             </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
-            <span className="text-[11px] text-emerald-900/60">21.4225° LU · 39.8262° BT</span>
+            <span className="text-[11px] font-semibold tracking-wide text-amber-800/80">
+              Luthfi Hijrah · 21.42° LU, 39.83° BT
+            </span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -768,14 +951,14 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           </div>
         </article>
 
-        {/* Widget 5: Al-Qur'an & Terakhir Dibaca */}
+        {/* Widget 5: Al-Qur'an Full-Screen Readable Widget */}
         <article className="flex flex-col justify-between rounded-2xl border border-amber-500/35 bg-[#033A2C] p-5 text-white md:col-span-2">
           <div className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
                   <BookOpen className="h-3.5 w-3.5" />
-                  <span>Widget Al-Qur&apos;an · Terakhir Dibaca</span>
+                  <span>Luthfi Hijrah · Widget Al-Qur&apos;an · Terakhir Dibaca</span>
                 </p>
                 <h3 className="mt-1 font-display text-2xl font-bold text-white">
                   QS. {quranPreview.surahName} · Ayat {quranPreview.ayahNumber}
@@ -785,7 +968,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => void handlePinWidget('quran', "Al-Qur'an")}
@@ -794,58 +977,279 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   <Pin className="h-3.5 w-3.5" />
                   <span>Pasang</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => openFullScreenWidgetReader()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-emerald-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Baca Full Layar</span>
+                </button>
                 {onOpenQuranSurah && (
                   <button
                     type="button"
                     onClick={() =>
                       onOpenQuranSurah(quranPreview.surahNumber, quranPreview.ayahNumber)
                     }
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-emerald-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-emerald-900/75 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <BookOpen className="h-3.5 w-3.5" />
-                    <span>Lanjut Baca</span>
+                    <span>Tab Murottal</span>
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="rounded-xl border border-amber-400/25 bg-[#022C22]/85 px-4 py-3.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => openFullScreenWidgetReader()}
+              className="w-full text-left rounded-xl border border-amber-400/25 bg-[#022C22]/85 px-4 py-4 space-y-2 hover:border-amber-400/60 transition-colors cursor-pointer"
+            >
               {quranPreview.arabic && (
                 <p
-                  className="font-arabic text-xl sm:text-2xl text-amber-100 text-right leading-[2.4] line-clamp-2"
+                  className="font-arabic text-2xl sm:text-3xl text-amber-100 text-right leading-[2.4]"
                   lang="ar"
                 >
                   {toQuranicSukun(quranPreview.arabic)}
                 </p>
               )}
-              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed line-clamp-2">
+              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
                 &ldquo;{quranPreview.translation}&rdquo;
               </p>
-            </div>
+            </button>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-medium text-emerald-100/70 mr-1">
-                Pintasan Surah:
+                Baca Cepat:
               </span>
               {QUICK_SURAH_SHORTCUTS.map((item) => (
                 <button
                   key={item.number}
                   type="button"
-                  onClick={() => onOpenQuranSurah?.(item.number, 1)}
+                  onClick={() => openFullScreenWidgetReader(item.number, 1)}
                   className="min-h-[32px] rounded-lg border border-amber-300/25 bg-emerald-950/65 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400 hover:text-emerald-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            <span className="text-[11px] text-emerald-100/65">
-              Tersinkron ke layar utama HP
+            <span className="text-[11px] font-semibold tracking-wide text-amber-200/80">
+              Luthfi Hijrah · Offline Siap
             </span>
           </div>
         </article>
       </div>
+
+      {/* Full-Screen Interactive Al-Qur'an Reader Overlay Launched Straight from Widget */}
+      {widgetReaderOpen && (
+        <div
+          className="fixed inset-0 z-[9999] flex flex-col bg-[#FCF9F0] text-emerald-950 overflow-hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Baca Al-Qur'an Full Layar QS. ${activeReaderSurah.nameLatin}`}
+        >
+          {/* Compact Top Reader Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-[#033A2C] px-4 py-2.5 text-white shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setWidgetReaderOpen(false)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-emerald-950/65 px-3 text-xs font-semibold text-amber-200 hover:bg-emerald-900 cursor-pointer shrink-0"
+              >
+                <Minimize2 className="h-4 w-4" />
+                <span>Tutup</span>
+              </button>
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold text-amber-300 truncate">
+                  Luthfi Hijrah · Widget Al-Qur&apos;an Full Layar
+                </p>
+                <select
+                  aria-label="Pilih Surah Al-Qur'an"
+                  value={readerSurahNum}
+                  onChange={(e) => void loadWidgetReaderSurah(Number(e.target.value), 1)}
+                  className="bg-transparent font-display text-lg font-bold text-white focus:outline-none cursor-pointer"
+                >
+                  {QURAN_SURAHS.map((s) => (
+                    <option key={s.number} value={s.number} className="text-emerald-950 bg-white">
+                      {s.number}. {s.nameLatin} ({s.ayatCount} Ayat)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setReaderShowLatin((v) => !v)}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold cursor-pointer ${
+                  readerShowLatin ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/65 text-emerald-100'
+                }`}
+              >
+                <Type className="h-3.5 w-3.5" />
+                <span>Latin</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReaderShowMeaning((v) => !v)}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold cursor-pointer ${
+                  readerShowMeaning ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-950/65 text-emerald-100'
+                }`}
+              >
+                <Languages className="h-3.5 w-3.5" />
+                <span>Arti</span>
+              </button>
+              {(['normal', 'large', 'xlarge'] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => setReaderFontScale(sz)}
+                  className={`h-8 rounded-lg px-2 text-xs font-semibold cursor-pointer ${
+                    readerFontScale === sz ? 'bg-white text-emerald-950' : 'bg-emerald-950/65 text-emerald-100'
+                  }`}
+                >
+                  {sz === 'normal' ? 'A-' : sz === 'large' ? 'A' : 'A+'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Scrollable Full-Screen Mushaf Body */}
+          <div
+            ref={readerScrollRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8"
+          >
+            <div className="mx-auto max-w-4xl space-y-5">
+              <div className="rounded-2xl border border-amber-600/40 bg-[#044E3B] px-5 py-4 text-center text-white">
+                <p className="font-arabic text-3xl text-amber-200 leading-normal" lang="ar">
+                  {toQuranicSukun(`سُورَةُ ${activeReaderSurah.nameArabic}`)}
+                </p>
+                <p className="mt-1 text-xs text-emerald-100/85">
+                  QS. {activeReaderSurah.nameLatin} · {activeReaderSurah.arti} ·{' '}
+                  {activeReaderSurah.ayatCount} Ayat ({activeReaderSurah.revelationType})
+                </p>
+              </div>
+
+              {activeReaderSurah.number !== 1 && activeReaderSurah.number !== 9 && (
+                <p className="text-center font-arabic text-2xl sm:text-3xl text-emerald-950 leading-[2.6]" lang="ar">
+                  {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
+                </p>
+              )}
+
+              {readerLoading && (
+                <p className="py-12 text-center text-sm text-emerald-900/70">
+                  Memuat Surah {activeReaderSurah.nameLatin}...
+                </p>
+              )}
+
+              {!readerLoading && readerError && (
+                <p className="rounded-2xl border border-red-200 bg-red-50 p-5 text-center text-sm text-red-800">
+                  {readerError}
+                </p>
+              )}
+
+              {!readerLoading && !readerError && readerAyahs.length > 0 && (
+                <div className="divide-y divide-amber-700/20 rounded-2xl border border-amber-600/30 bg-white px-4 py-2 sm:px-7">
+                  {readerAyahs.map((ayah) => {
+                    const isMarked =
+                      lastRead?.surahNumber === activeReaderSurah.number &&
+                      lastRead?.ayahNumber === ayah.nomorAyat;
+                    return (
+                      <article
+                        key={ayah.nomorAyat}
+                        id={`widget-ayah-${ayah.nomorAyat}`}
+                        className={`py-5 ${isMarked ? 'bg-amber-50/70 -mx-2 px-3 rounded-xl' : ''}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                          <span className="font-mono text-xs font-bold text-emerald-900">
+                            Ayat {ayah.nomorAyat}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void saveLastRead(
+                                activeReaderSurah.number,
+                                activeReaderSurah.nameLatin,
+                                ayah.nomorAyat,
+                              )
+                            }
+                            className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                              isMarked
+                                ? 'bg-[#044E3B] text-amber-200'
+                                : 'border border-emerald-900/15 bg-[#FCF9F0] text-emerald-900 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {isMarked ? (
+                              <>
+                                <BookmarkCheck className="h-3.5 w-3.5" />
+                                <span>Ditandai</span>
+                              </>
+                            ) : (
+                              <>
+                                <Bookmark className="h-3.5 w-3.5" />
+                                <span>Tandai</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <p
+                          dir="rtl"
+                          lang="ar"
+                          className={`font-arabic text-right text-emerald-950 ${readerArabicClass}`}
+                        >
+                          {toQuranicSukun(ayah.teksArab)}{' '}
+                          <span className="mx-1 inline-flex h-7 min-w-[1.8rem] items-center justify-center rounded-full border border-amber-700/50 bg-amber-100/70 px-1.5 align-middle font-arabic text-sm font-bold leading-none text-emerald-950">
+                            ﴿{toArabicDigits(ayah.nomorAyat)}﴾
+                          </span>
+                        </p>
+
+                        {readerShowLatin && ayah.teksLatin && (
+                          <p className="mt-3 text-sm font-medium text-amber-800 leading-relaxed">
+                            {ayah.teksLatin}
+                          </p>
+                        )}
+                        {readerShowMeaning && (
+                          <p className="mt-2 text-sm text-emerald-950/90 leading-relaxed">
+                            {ayah.teksIndonesia}
+                          </p>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Bottom Surah Navigation */}
+              <div className="flex items-center justify-between gap-2 pb-6">
+                <button
+                  type="button"
+                  disabled={readerSurahNum <= 1}
+                  onClick={() => void loadWidgetReaderSurah(readerSurahNum - 1, 1)}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-900/15 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-950 disabled:opacity-40 cursor-pointer"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span>Sebelumnya</span>
+                </button>
+                <span className="text-[11px] font-semibold text-amber-800">
+                  Luthfi Hijrah
+                </span>
+                <button
+                  type="button"
+                  disabled={readerSurahNum >= 114}
+                  onClick={() => void loadWidgetReaderSurah(readerSurahNum + 1, 1)}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40 cursor-pointer"
+                >
+                  <span>Berikutnya</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

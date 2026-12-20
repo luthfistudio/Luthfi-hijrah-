@@ -136,4 +136,14 @@
             <TextView android:id="@+id/widget_isya_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="19:18" android:textColor="#FFFFFF" android:textSize="12sp" android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="end"
+        android:text="Luthfi Hijrah"
+        android:textColor="#FDE68A"
+        android:textSize="9sp"
+        android:textStyle="bold" />
 </LinearLayout>

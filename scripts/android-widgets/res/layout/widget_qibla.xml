@@ -21,7 +21,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Arah Kiblat · Jakarta"
+            android:text="Luthfi Hijrah · Arah Kiblat · Jakarta"
             android:textColor="#FCD34D"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -49,7 +49,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Ketuk untuk buka kompas sensor langsung"
+            android:text="Luthfi Hijrah · Ketuk untuk kompas sensor langsung"
             android:textColor="#A7F3D0"
             android:textSize="10sp" />
     </LinearLayout>

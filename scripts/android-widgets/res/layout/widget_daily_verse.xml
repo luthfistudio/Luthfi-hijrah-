@@ -80,4 +80,14 @@
         android:text="&quot;Maka, sesungguhnya beserta kesulitan ada kemudahan.&quot;"
         android:textColor="#1E293B"
         android:textSize="12sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="end"
+        android:text="Luthfi Hijrah"
+        android:textColor="#B45309"
+        android:textSize="9sp"
+        android:textStyle="bold" />
 </LinearLayout>
