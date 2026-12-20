@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { toQuranicSukun } from '../lib/arabicFormat';
 import {
   buildApiUrl,
   buildAuthHeaders,
@@ -220,7 +221,7 @@ export const AuthGate: React.FC = () => {
         <div className="lg:col-span-6 text-white space-y-6">
           <div className="space-y-3">
             <p className="font-arabic text-2xl text-amber-300" lang="ar">
-              بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ
+              {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ')}
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-wide text-amber-100 leading-tight">
               Luthfi Hijrah

@@ -24,7 +24,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { PraktekIbadahPanel } from './components/PraktekIbadahPanel';
 import { PrayerSchedulePanel, type BerandaSubView } from './components/PrayerSchedulePanel';
 import { QiblaCompassPanel } from './components/QiblaCompassPanel';
-import { QuranReaderPanel } from './components/QuranReaderPanel';
+import { QuranReaderPanel, type QuranJumpTarget } from './components/QuranReaderPanel';
 import { ReminderSettingsPanel } from './components/ReminderSettingsPanel';
 import { SplashLoader } from './components/SplashLoader';
 import { TasbihPanel } from './components/TasbihPanel';
@@ -32,6 +32,7 @@ import { useAuth } from './contexts/AuthContext';
 import { ADZAN_TRACKS, CITIES, type CityOption } from './data/cities';
 import {
   initMobileAudioUnlockListener,
+  isAudioContextActive,
   playAdzanNowOnly,
   stopAdzanSequence,
   triggerFullAdzanSequence,
@@ -40,9 +41,13 @@ import {
 } from './lib/audioEngine';
 import {
   ensureNativeNotificationPermission,
+  isNativeMobileApp,
   syncNativeAdzanSchedule,
 } from './lib/nativeAdzanScheduler';
-import { syncCityToNativeWidgets } from './lib/nativeWidgetBridge';
+import {
+  syncCityToNativeWidgets,
+  syncQuranLastReadToNativeWidgets,
+} from './lib/nativeWidgetBridge';
 import {
   DEFAULT_REMINDER_SETTINGS,
   dispatchIslamicNotification,
@@ -50,6 +55,7 @@ import {
   requestBrowserNotificationPermission,
   type ReminderSettings,
 } from './lib/notifications';
+import { backgroundAutoCacheAllSurahs, getSurahOffline } from './lib/offlineQuran';
 
 type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'hadits' | 'doa' | 'owner';
 type IbadahSubTool = 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat';
@@ -59,6 +65,7 @@ const TRACK_STORAGE_KEY = 'luthfi_hijrah_adzan_track';
 const BEDUK_STORAGE_KEY = 'luthfi_hijrah_beduk_enabled';
 const AUTO_ADZAN_KEY = 'luthfi_hijrah_auto_adzan';
 const REMINDER_STORAGE_KEY = 'luthfi_hijrah_reminders';
+const BATTERY_SAVER_KEY = 'luthfi_hijrah_battery_saver';
 
 function formatHHMM(date: Date, timeZone: string): string {
   try {
@@ -74,12 +81,13 @@ function formatHHMM(date: Date, timeZone: string): string {
 }
 
 export default function App() {
-  const { user, authReady, isOwner } = useAuth();
+  const { user, authReady, isOwner, lastRead } = useAuth();
   const [showSplash, setShowSplash] = useState(true);
   const [section, setSection] = useState<TopSection>('sholat');
   const [berandaView, setBerandaView] = useState<BerandaSubView>('utama');
   const [ibadahTool, setIbadahTool] = useState<IbadahSubTool>('praktek');
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [quranJumpTarget, setQuranJumpTarget] = useState<QuranJumpTarget | null>(null);
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [selectedCity, setSelectedCity] = useState<CityOption>(() => {
@@ -132,10 +140,33 @@ export default function App() {
     return DEFAULT_REMINDER_SETTINGS;
   });
 
+  const [batterySaver, setBatterySaver] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(BATTERY_SAVER_KEY);
+      if (saved !== null) return saved === 'true';
+    } catch {
+      // ignore
+    }
+    return isNativeMobileApp();
+  });
+
   const [adzanNotifNote, setAdzanNotifNote] = useState('');
   const [isCompactLandscape, setIsCompactLandscape] = useState(false);
   const firedEventsRef = useRef<Set<string>>(new Set());
   const handleSplashComplete = useCallback(() => setShowSplash(false), []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('battery-saver', batterySaver);
+  }, [batterySaver]);
+
+  const handleToggleBatterySaver = useCallback((val: boolean) => {
+    setBatterySaver(val);
+    try {
+      localStorage.setItem(BATTERY_SAVER_KEY, String(val));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -154,11 +185,12 @@ export default function App() {
     return cleanup;
   }, []);
 
-  // Tick every second for live countdown
+  // Tick every second normally, or every 15 seconds in Battery Saver mode
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
+    const intervalMs = batterySaver ? 15000 : 1000;
+    const id = window.setInterval(() => setNow(new Date()), intervalMs);
     return () => window.clearInterval(id);
-  }, []);
+  }, [batterySaver]);
 
   // Sync native Android/iOS background Adzan & prayer alarms when packaged with Capacitor
   useEffect(() => {
@@ -170,6 +202,33 @@ export default function App() {
     void syncCityToNativeWidgets(selectedCity);
   }, [selectedCity]);
 
+  // Sync last-read Al-Qur'an position & offline ayah preview to Android native Al-Qur'an Widget
+  useEffect(() => {
+    let active = true;
+    const surahNumber = lastRead?.surahNumber || 1;
+    const ayahNumber = lastRead?.ayahNumber || 1;
+    const surahName = lastRead?.surahName || 'Al-Fatihah';
+    void getSurahOffline(surahNumber).then((ayahs) => {
+      if (!active) return;
+      const found = ayahs?.find((a) => a.nomorAyat === ayahNumber) || ayahs?.[0];
+      void syncQuranLastReadToNativeWidgets({
+        surahNumber,
+        surahName,
+        ayahNumber: found?.nomorAyat || ayahNumber,
+        arabicSnippet:
+          found?.teksArab || (surahNumber === 1 ? 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ' : ''),
+        translationSnippet:
+          found?.teksIndonesia ||
+          (surahNumber === 1
+            ? 'Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.'
+            : `Lanjutkan tilawah QS. ${surahName} mulai ayat ${ayahNumber}.`),
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [lastRead?.ayahNumber, lastRead?.surahName, lastRead?.surahNumber]);
+
   // Guard owner-only route
   useEffect(() => {
     if (section === 'owner' && !isOwner) {
@@ -177,11 +236,31 @@ export default function App() {
     }
   }, [isOwner, section]);
 
+  // Once signed in on APK, silently cache all 114 Al-Qur'an surahs in background for full offline access
+  useEffect(() => {
+    if (!user || !isNativeMobileApp()) return;
+    const runSync = () => {
+      void backgroundAutoCacheAllSurahs();
+    };
+    runSync();
+    window.addEventListener('online', runSync);
+    return () => window.removeEventListener('online', runSync);
+  }, [user]);
+
   const handleSelectCity = (city: CityOption) => {
     setSelectedCity(city);
     setGpsError('');
     localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(city));
   };
+
+  const handleOpenQuranSurah = useCallback((surahNumber: number, ayahNumber?: number) => {
+    setQuranJumpTarget((prev) => ({
+      surahNumber,
+      ayahNumber,
+      seq: (prev?.seq || 0) + 1,
+    }));
+    setSection('quran');
+  }, []);
 
   const handleDetectGps = useCallback(() => {
     if (!('geolocation' in navigator)) {
@@ -245,10 +324,25 @@ export default function App() {
   };
 
   const triggerAdzanWithHandlers = useCallback(
-    (trackUrl: string, withBedukVal: boolean) => {
+    (
+      trackUrl: string,
+      withBedukVal: boolean,
+      fallbackNotice?: { title: string; body: string; eventId: string },
+    ) => {
       setAdzanError('');
       setAdzanAutoplayBlocked(false);
       unlockMobileAudio(trackUrl);
+      let fallbackDispatched = false;
+      const fireFallbackSoundNotice = () => {
+        if (fallbackDispatched || !fallbackNotice) return;
+        fallbackDispatched = true;
+        void dispatchIslamicNotification(
+          fallbackNotice.title,
+          fallbackNotice.body,
+          `${fallbackNotice.eventId}-alarm`,
+          { silent: false, channel: 'adzan' },
+        );
+      };
       void triggerFullAdzanSequence(trackUrl, {
         withBeduk: withBedukVal,
         onPhaseChange: setAdzanPhase,
@@ -258,9 +352,11 @@ export default function App() {
         },
         onAutoplayBlocked: () => {
           setAdzanAutoplayBlocked(true);
+          fireFallbackSoundNotice();
         },
         onError: (msg) => {
           setAdzanError(msg);
+          fireFallbackSoundNotice();
         },
       });
     },
@@ -354,16 +450,23 @@ export default function App() {
       const eventId = `${todayKey}-adzan-${p.key}`;
       if (p.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
         firedEventsRef.current.add(eventId);
+        const title = `Waktu Sholat ${p.key} — ${selectedCity.name}`;
+        const body = 'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.';
+        const audioReadyInApp = isAudioContextActive();
+        // If autoAdzan is ON and WebAudio is NOT unlocked, let the native alarm play sound so it is never silent!
+        const shouldSilenceNotice = autoAdzanEnabled && audioReadyInApp;
         if (reminders.adzanAlert) {
-          void dispatchIslamicNotification(
-            `Waktu Sholat ${p.key} — ${selectedCity.name}`,
-            'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.',
-            eventId,
-            { silent: autoAdzanEnabled, channel: 'adzan' },
-          );
+          void dispatchIslamicNotification(title, body, eventId, {
+            silent: shouldSilenceNotice,
+            channel: 'adzan',
+          });
         }
         if (autoAdzanEnabled) {
-          triggerAdzanWithHandlers(activeTrack.url, bedukEnabled);
+          triggerAdzanWithHandlers(
+            activeTrack.url,
+            bedukEnabled,
+            shouldSilenceNotice ? { title, body, eventId } : undefined,
+          );
         }
       }
     }
@@ -557,7 +660,16 @@ export default function App() {
               onClick={() => setAuthModalOpen(true)}
               className="inline-flex min-h-[38px] items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <User className="h-3.5 w-3.5" />
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-5 w-5 rounded-full object-cover border border-amber-400/70 shrink-0"
+                />
+              ) : (
+                <User className="h-3.5 w-3.5" />
+              )}
               <span className="max-w-[82px] sm:max-w-[120px] truncate">
                 {user.username ? `@${user.username}` : user.displayName}
               </span>
@@ -636,10 +748,11 @@ export default function App() {
             reminders={reminders}
             onUpdateReminders={handleUpdateReminders}
             onOpenIbadahTool={handleOpenIbadahTool}
+            onOpenQuranSurah={handleOpenQuranSurah}
           />
         )}
 
-        {section === 'quran' && <QuranReaderPanel />}
+        {section === 'quran' && <QuranReaderPanel jumpTarget={quranJumpTarget} />}
 
         {section === 'mengaji' && <MengajiPanel />}
 
@@ -701,6 +814,8 @@ export default function App() {
                 autoAdzanEnabled={autoAdzanEnabled}
                 onToggleAutoAdzan={handleToggleAutoAdzan}
                 onPlayAdzanTrack={handlePlayAdzanTrack}
+                batterySaver={batterySaver}
+                onToggleBatterySaver={handleToggleBatterySaver}
               />
             )}
           </div>
@@ -766,6 +881,8 @@ export default function App() {
         isOwner={isOwner}
         onOpenOwner={() => setSection('owner')}
         onOpenReminders={() => handleOpenIbadahTool('pengingat')}
+        batterySaver={batterySaver}
+        onToggleBatterySaver={handleToggleBatterySaver}
       />
       <OfflineIndicator />
     </div>

@@ -29,7 +29,7 @@
         },
         "photoURL": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 32768
         },
         "whatsappNumber": {
           "type": "string",
@@ -99,16 +99,34 @@
         }
       },
       "required": ["uid", "favoriteHadithIds", "favoriteDoaIds", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document granting Owner/Admin read access to user database via Firebase Console",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 160
+        }
+      }
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User account profiles readable by the owner or admin ahmadlthfi10@gmail.com"
+      "description": "User account profiles readable by the owner or admin"
     },
     "/users/{userId}/preferences/favorites": {
       "schema": { "$ref": "#/entities/UserFavorites" },
       "description": "User saved favorites for Hadith and Doa"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin/Owner UID marker managed exclusively via Firebase Console"
     }
   }
 }

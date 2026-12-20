@@ -61,6 +61,7 @@ interface AuthContextValue {
   registerWithWhatsAppPassword: (phone: string, fullName: string, password: string) => Promise<void>;
   setWhatsAppSession: (user: AppUser, token?: string) => void;
   updateUsernameProfile: (username: string, displayName?: string) => Promise<void>;
+  updateProfilePhoto: (photoDataUrl: string) => Promise<void>;
   updateWhatsAppNumber: (phone: string) => Promise<void>;
   saveLastRead: (surahNumber: number, surahName: string, ayahNumber: number) => Promise<void>;
   toggleFavoriteHadith: (id: string) => Promise<void>;
@@ -208,8 +209,18 @@ function mapFirebaseAuthError(err: unknown, mode: 'login' | 'register'): string 
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [user, setUser] = useState<AppUser | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<AppUser | null>(() => {
+    if (isNativeMobileApp()) {
+      return readCachedSignedInProfile();
+    }
+    return null;
+  });
+  const [authReady, setAuthReady] = useState<boolean>(() => {
+    if (isNativeMobileApp() && readCachedSignedInProfile()) {
+      return true;
+    }
+    return false;
+  });
 
   const [lastRead, setLastRead] = useState<LastReadProgress | null>(() =>
     readLocalJson<LastReadProgress | null>(LAST_READ_KEY, null),
@@ -227,6 +238,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uid: string;
         username?: string;
         displayName: string;
+        photoURL?: string;
         phone?: string;
         loginMethod: 'username' | 'whatsapp';
         isOwner?: boolean;
@@ -246,6 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uid: serverUser.uid,
         username: serverUser.username,
         displayName: serverUser.displayName,
+        photoURL: serverUser.photoURL,
         whatsappNumber: serverUser.phone,
         loginMethod: serverUser.loginMethod,
         isOwner: Boolean(serverUser.isOwner),
@@ -300,7 +313,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Offline fallback: hydrate using Firebase Auth profile & defaults below
     }
 
+    let isAdminDocPresent = false;
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', fbUser.uid));
+      isAdminDocPresent = adminSnap.exists();
+    } catch {
+      isAdminDocPresent = false;
+    }
+
     if (snapData) {
+      const firestorePhoto =
+        typeof snapData.photoURL === 'string' ? snapData.photoURL : undefined;
       const nextUser: AppUser = {
         uid: fbUser.uid,
         username:
@@ -310,7 +333,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ).slice(0, 120),
         email: email || undefined,
         emailVerified: fbUser.emailVerified,
-        photoURL: fbUser.photoURL || undefined,
+        photoURL: firestorePhoto !== undefined ? firestorePhoto : (fbUser.photoURL || undefined),
         whatsappNumber:
           typeof snapData.whatsappNumber === 'string'
             ? snapData.whatsappNumber
@@ -321,7 +344,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           snapData.loginMethod === 'username'
             ? snapData.loginMethod
             : inferredMethod,
-        isOwner: false,
+        isOwner: isAdminDocPresent,
         city: typeof snapData.city === 'string' ? snapData.city : undefined,
         lastReadSurah:
           typeof snapData.lastReadSurah === 'number' ? snapData.lastReadSurah : undefined,
@@ -371,7 +394,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         photoURL: fbUser.photoURL || undefined,
         whatsappNumber: defaults?.whatsappNumber,
         loginMethod: inferredMethod,
-        isOwner: false,
+        isOwner: isAdminDocPresent,
       };
 
       try {
@@ -416,14 +439,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    const cachedAtStart = readCachedSignedInProfile();
+    const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error('timeout')), ms);
+        promise
+          .then((val) => {
+            window.clearTimeout(timer);
+            resolve(val);
+          })
+          .catch((err) => {
+            window.clearTimeout(timer);
+            reject(err);
+          });
+      });
+
+    // On native APK, if offline and already logged in once, stay immediately in offline mode
+    if (isNativeMobileApp() && cachedAtStart && isOffline()) {
+      setUser(cachedAtStart);
+      setAuthReady(true);
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       const cached = readCachedSignedInProfile();
 
+      // Offline on APK: never wait for Firestore/API network calls after initial login
+      if (isNativeMobileApp() && cached && isOffline()) {
+        setUser(cached);
+        setAuthReady(true);
+        return;
+      }
+
       // Hydrate Firebase Auth session (Web owner Google session OR APK direct Firebase account)
       if (fbUser && (shouldUseFirebaseDirectAuth() || fbUser.emailVerified)) {
         try {
-          await hydrateFromFirestore(fbUser, cached && cached.uid === fbUser.uid ? cached : undefined);
+          await withTimeout(
+            hydrateFromFirestore(fbUser, cached && cached.uid === fbUser.uid ? cached : undefined),
+            isNativeMobileApp() ? 3500 : 8000,
+          );
           setAuthReady(true);
           return;
         } catch {
@@ -443,11 +499,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Web/PWA or APK with custom VITE_API_BASE_URL: check Express session online, fall back to cached profile offline
+      if (isOffline() && cached) {
+        setUser(cached);
+        setAuthReady(true);
+        return;
+      }
+
       try {
-        const resp = await fetch(buildApiUrl('/api/auth/session'), {
-          credentials: 'include',
-          headers: buildAuthHeaders(),
-        });
+        const resp = await withTimeout(
+          fetch(buildApiUrl('/api/auth/session'), {
+            credentials: 'include',
+            headers: buildAuthHeaders(),
+          }),
+          isNativeMobileApp() ? 3500 : 8000,
+        );
         const contentType = (resp.headers.get('content-type') || '').toLowerCase();
         if (resp.ok && contentType.includes('application/json')) {
           const data = (await resp.json()) as {
@@ -702,6 +767,68 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateProfilePhoto = async (photoDataUrl: string) => {
+    const trimmed = photoDataUrl.trim();
+    if (trimmed) {
+      if (trimmed.length > 32768) {
+        throw new Error('Ukuran foto terlalu besar. Gunakan foto lain (maksimal 32 KB setelah dikompres).');
+      }
+      const isSafeFormat =
+        /^https:\/\/[^\s]+$/i.test(trimmed) ||
+        /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed);
+      if (!isSafeFormat) {
+        throw new Error('Format foto tidak didukung. Gunakan gambar JPG, PNG, atau WebP.');
+      }
+    }
+
+    if (isFirebaseBackedCurrentUser && firebaseUser) {
+      const userRef = doc(db, 'users', firebaseUser.uid);
+      try {
+        await updateDoc(userRef, {
+          photoURL: trimmed,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error
+            ? 'Gagal menyimpan foto ke database online. Pastikan HP terhubung internet.'
+            : 'Gagal menyimpan foto profil.',
+        );
+      }
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, photoURL: trimmed || undefined };
+        saveOfflineProfile(updated);
+        return updated;
+      });
+      return;
+    }
+
+    if (user && isApiConfiguredForCurrentPlatform()) {
+      const resp = await fetch(buildApiUrl('/api/auth/profile'), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ photoURL: trimmed }),
+      });
+      const data = await parseApiJson<{
+        error?: string;
+        user?: Parameters<typeof applyServerUser>[0];
+      }>(resp, 'Gagal menyimpan foto profil.');
+      if (!resp.ok || !data.user) {
+        throw new Error(data.error || 'Gagal menyimpan foto profil.');
+      }
+      applyServerUser(data.user);
+      return;
+    }
+
+    if (user) {
+      const updated = { ...user, photoURL: trimmed || undefined };
+      setUser(updated);
+      saveOfflineProfile(updated);
+    }
+  };
+
   const updateWhatsAppNumber = async (phone: string) => {
     const cleaned = phone.trim().slice(0, 32);
     if (isFirebaseBackedCurrentUser && firebaseUser) {
@@ -732,17 +859,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     setLastRead(progress);
     localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = {
+        ...prev,
+        lastReadSurah: surahNumber,
+        lastReadAyah: ayahNumber,
+        lastReadSurahName: surahName.slice(0, 80),
+      };
+      saveOfflineProfile(updated);
+      return updated;
+    });
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
 
     if (isFirebaseBackedCurrentUser && firebaseUser) {
       const userRef = doc(db, 'users', firebaseUser.uid);
-      await updateDoc(userRef, {
+      void updateDoc(userRef, {
         lastReadSurah: surahNumber,
         lastReadAyah: ayahNumber,
         lastReadSurahName: surahName.slice(0, 80),
         updatedAt: serverTimestamp(),
       }).catch(() => undefined);
     } else if (user && isApiConfiguredForCurrentPlatform()) {
-      await fetch(buildApiUrl('/api/auth/profile'), {
+      void fetch(buildApiUrl('/api/auth/profile'), {
         method: 'PATCH',
         credentials: 'include',
         headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -756,23 +898,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const persistFavorites = async (nextHadiths: string[], nextDuas: string[]) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
     if (isFirebaseBackedCurrentUser && firebaseUser) {
       const favRef = doc(db, 'users', firebaseUser.uid, 'preferences', 'favorites');
       try {
         const existingFav = await getDoc(favRef);
         if (existingFav.exists()) {
-          await updateDoc(favRef, {
+          void updateDoc(favRef, {
             favoriteHadithIds: nextHadiths.slice(0, 200),
             favoriteDoaIds: nextDuas.slice(0, 200),
             updatedAt: serverTimestamp(),
-          });
+          }).catch(() => undefined);
         } else {
-          await setDoc(favRef, {
+          void setDoc(favRef, {
             uid: firebaseUser.uid,
             favoriteHadithIds: nextHadiths.slice(0, 200),
             favoriteDoaIds: nextDuas.slice(0, 200),
             updatedAt: serverTimestamp(),
-          });
+          }).catch(() => undefined);
         }
       } catch {
         // Offline safe: favorites already saved in localStorage
@@ -781,7 +927,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (user && isApiConfiguredForCurrentPlatform()) {
-      await fetch(buildApiUrl('/api/auth/profile'), {
+      void fetch(buildApiUrl('/api/auth/profile'), {
         method: 'PATCH',
         credentials: 'include',
         headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
@@ -834,7 +980,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       user.emailVerified === true) ||
       (user?.loginMethod === 'username' &&
         user.username?.toLowerCase() === 'touwengs' &&
-        user.isOwner === true),
+        user.isOwner === true) ||
+      (user?.isOwner === true && Boolean(firebaseUser && user.uid === firebaseUser.uid)),
   );
 
   return (
@@ -854,6 +1001,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registerWithWhatsAppPassword,
         setWhatsAppSession,
         updateUsernameProfile,
+        updateProfilePhoto,
         updateWhatsAppNumber,
         saveLastRead,
         toggleFavoriteHadith,

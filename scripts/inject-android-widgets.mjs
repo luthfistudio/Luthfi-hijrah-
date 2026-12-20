@@ -887,6 +887,19 @@ const widgetReceiversXml = `
         </receiver>
 
         <receiver
+            android:name="com.luthfihijrah.app.widgets.QuranWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Al-Qur'an · Luthfi Hijrah">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quran_info" />
+        </receiver>
+
+        <receiver
             android:name="com.luthfihijrah.app.widgets.WidgetRefreshReceiver"
             android:enabled="true"
             android:exported="true">
@@ -920,18 +933,39 @@ for (const attr of appSecurityAttrs) {
   }
 }
 
+const quranReceiverXml = `
+        <receiver
+            android:name="com.luthfihijrah.app.widgets.QuranWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Al-Qur'an · Luthfi Hijrah">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quran_info" />
+        </receiver>
+`;
+
 if (!manifest.includes('AdzanWidgetProvider')) {
   if (!manifest.includes('</application>')) {
     console.error('Could not find </application> in AndroidManifest.xml');
     process.exit(1);
   }
   manifest = manifest.replace('</application>', `${widgetReceiversXml}\n    </application>`);
+} else if (!manifest.includes('QuranWidgetProvider')) {
+  manifest = manifest.replace('</application>', `${quranReceiverXml}\n    </application>`);
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 const verifyManifest = fs.readFileSync(manifestPath, 'utf8');
-if (!verifyManifest.includes('AdzanWidgetProvider') || !verifyManifest.includes('QiblaWidgetProvider')) {
+if (
+  !verifyManifest.includes('AdzanWidgetProvider') ||
+  !verifyManifest.includes('QiblaWidgetProvider') ||
+  !verifyManifest.includes('QuranWidgetProvider')
+) {
   console.error('Widget receiver verification failed in AndroidManifest.xml');
   process.exit(1);
 }
@@ -1010,4 +1044,4 @@ android {`;
   }
 }
 
-console.log('Injected 4 native widgets, brand icons, splash, manifest hardening, ProGuard rules & release signing config.');
+console.log('Injected 5 native widgets, brand icons, splash, manifest hardening, ProGuard rules & release signing config.');

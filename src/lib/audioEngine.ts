@@ -11,6 +11,11 @@ export type AdzanPhase = 'idle' | 'beduk' | 'voice' | 'adzan';
 // Valid 46-byte silent PCM WAV so mobile browsers bless the singleton HTMLAudioElement
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+const FALLBACK_ADZAN_URL = '/assets/aistudio/mecca_56_22_43ade766.mp3';
+
+export function isAudioContextActive(): boolean {
+  return Boolean(sharedAudioCtx && sharedAudioCtx.state === 'running');
+}
 
 function getOrCreateAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -160,33 +165,61 @@ export function playBedukPattern(): Promise<void> {
   return new Promise((resolve) => {
     const ctx = getOrCreateAudioContext();
     if (!ctx) {
-      const t = globalThis.setTimeout(resolve, 1200);
+      const t = globalThis.setTimeout(resolve, 600);
       activeBedukTimer.push(t);
       return;
     }
 
+    const scheduleStrikes = () => {
+      if (sequenceCancelled) {
+        resolve();
+        return;
+      }
+      const now = ctx.currentTime + 0.05;
+      // Traditional Indonesian Mosque Beduk cadence: DUM ... DUM ... DUM-DUM-DUM!
+      const strikes = [
+        { offset: 0.0, accent: 1.0 },
+        { offset: 0.85, accent: 1.05 },
+        { offset: 1.7, accent: 0.95 },
+        { offset: 2.1, accent: 1.0 },
+        { offset: 2.5, accent: 1.15 },
+      ];
+      try {
+        for (const s of strikes) {
+          triggerBedukStrike(ctx, now + s.offset, s.accent);
+        }
+      } catch {
+        // ignore synth failure
+      }
+      const doneTimer = globalThis.setTimeout(() => {
+        resolve();
+      }, 3200);
+      activeBedukTimer.push(doneTimer);
+    };
+
     if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => undefined);
+      let started = false;
+      const runOnce = () => {
+        if (started) return;
+        started = true;
+        scheduleStrikes();
+      };
+      const safetyTimer = globalThis.setTimeout(runOnce, 250);
+      activeBedukTimer.push(safetyTimer);
+      void ctx
+        .resume()
+        .then(() => {
+          globalThis.clearTimeout(safetyTimer);
+          runOnce();
+        })
+        .catch(() => {
+          globalThis.clearTimeout(safetyTimer);
+          runOnce();
+        });
+      return;
     }
 
-    const now = ctx.currentTime + 0.05;
-    // Traditional Indonesian Mosque Beduk cadence: DUM ... DUM ... DUM-DUM-DUM!
-    const strikes = [
-      { offset: 0.0, accent: 1.0 },
-      { offset: 0.85, accent: 1.05 },
-      { offset: 1.7, accent: 0.95 },
-      { offset: 2.1, accent: 1.0 },
-      { offset: 2.5, accent: 1.15 },
-    ];
-
-    for (const s of strikes) {
-      triggerBedukStrike(ctx, now + s.offset, s.accent);
-    }
-
-    const doneTimer = globalThis.setTimeout(() => {
-      resolve();
-    }, 3300);
-    activeBedukTimer.push(doneTimer);
+    scheduleStrikes();
   });
 }
 
@@ -225,7 +258,7 @@ export function speakAdzanAnnouncement(): Promise<void> {
       window.speechSynthesis.speak(utterance);
 
       // Keep delay well under mobile gesture window & never hang if Android TTS stalls
-      const fallbackTimer = globalThis.setTimeout(finish, 4200);
+      const fallbackTimer = globalThis.setTimeout(finish, voices.length === 0 ? 1800 : 3800);
       activeBedukTimer.push(fallbackTimer);
     } catch {
       resolve();
@@ -263,10 +296,12 @@ async function startSharedAdzanPlayback(
     onError?: (msg: string) => void;
     onAutoplayBlocked?: () => void;
   },
+  isFallbackAttempt = false,
 ): Promise<void> {
   const audio = getOrCreateAdzanAudio();
   if (!audio) {
     options?.onPhaseChange?.('idle');
+    options?.onAutoplayBlocked?.();
     options?.onError?.('Perangkat tidak mendukung pemutaran audio.');
     return;
   }
@@ -285,22 +320,31 @@ async function startSharedAdzanPlayback(
     options?.onEnded?.();
   };
   audio.onerror = () => {
+    if (!isFallbackAttempt && trackUrl !== FALLBACK_ADZAN_URL) {
+      void startSharedAdzanPlayback(FALLBACK_ADZAN_URL, options, true);
+      return;
+    }
     isAdzanAudioPlaying = false;
     options?.onPhaseChange?.('idle');
-    options?.onError?.('Gagal memuat berkas suara adzan. Pastikan unduhan offline selesai.');
+    options?.onAutoplayBlocked?.();
+    options?.onError?.('Gagal memuat berkas suara adzan. Pastikan file audio tersedia.');
   };
 
   try {
     await audio.play();
     isMediaElementUnlocked = true;
   } catch (err) {
+    if (!isFallbackAttempt && trackUrl !== FALLBACK_ADZAN_URL && !(err instanceof DOMException && err.name === 'NotAllowedError')) {
+      await startSharedAdzanPlayback(FALLBACK_ADZAN_URL, options, true);
+      return;
+    }
     isAdzanAudioPlaying = false;
     options?.onPhaseChange?.('idle');
+    options?.onAutoplayBlocked?.();
     const name = err instanceof DOMException ? err.name : '';
     if (name === 'NotAllowedError' || name === 'AbortError') {
-      options?.onAutoplayBlocked?.();
       options?.onError?.(
-        'Browser HP menahan pemutaran otomatis Adzan. Ketuk tombol "Putar Suara Adzan Sekarang".',
+        'Sistem HP menahan pemutaran otomatis Adzan. Ketuk tombol "Putar Suara Adzan Sekarang".',
       );
     } else {
       options?.onError?.('Ketuk sekali tombol Putar untuk mengizinkan suara adzan di HP.');

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, BellRing, CheckCircle2, Clock, LocateFixed, Play, Volume2 } from 'lucide-react';
+import { BatteryCharging, Bell, BellRing, CheckCircle2, Clock, LocateFixed, Play, Volume2 } from 'lucide-react';
 import { ADZAN_TRACKS, CITIES, type CityOption } from '../data/cities';
 import {
   getNativeNotificationPermission,
@@ -29,6 +29,8 @@ interface ReminderSettingsPanelProps {
   autoAdzanEnabled: boolean;
   onToggleAutoAdzan: (val: boolean) => void;
   onPlayAdzanTrack: (url: string) => void;
+  batterySaver?: boolean;
+  onToggleBatterySaver?: (val: boolean) => void;
 }
 
 export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
@@ -46,6 +48,8 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
   autoAdzanEnabled,
   onToggleAutoAdzan,
   onPlayAdzanTrack,
+  batterySaver = false,
+  onToggleBatterySaver,
 }) => {
   const isNative = isNativeMobileApp();
   const [perm, setPerm] = useState<NotificationPermission | 'unsupported'>(() => {
@@ -241,6 +245,28 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
           <span>{feedback}</span>
         </div>
+      )}
+
+      {onToggleBatterySaver && (
+        <label className="flex items-center justify-between gap-4 rounded-2xl border border-emerald-900/10 bg-white p-5 cursor-pointer">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-950/5 text-emerald-800">
+              <BatteryCharging className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-emerald-950">Mode Hemat Baterai APK</p>
+              <p className="text-xs text-emerald-900/70">
+                Menonaktifkan efek blur, mengurangi bayangan &amp; animasi, serta memperlambat detak jam agar baterai HP lebih awet.
+              </p>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={batterySaver}
+            onChange={(e) => onToggleBatterySaver(e.target.checked)}
+            className="h-5 w-5 accent-emerald-800 cursor-pointer shrink-0"
+          />
+        </label>
       )}
 
       {/* Suara Adzan MP3, Alarm Beduk & Pilih Kota (pindahan dari Beranda) */}

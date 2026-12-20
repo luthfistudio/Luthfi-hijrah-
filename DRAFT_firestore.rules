@@ -31,9 +31,21 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'ahmadlthfi10@gmail.com' ||
+      return isSignedIn() && (
+        (isVerified() && request.auth.token.email == 'ahmadlthfi10@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPhotoUrl(data) {
+      return !('photoURL' in data) || (
+        data.photoURL is string &&
+        data.photoURL.size() <= 32768 &&
+        (
+          data.photoURL == '' ||
+          data.photoURL.matches('^https://.*') ||
+          data.photoURL.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
       );
     }
 
@@ -60,7 +72,7 @@ service cloud.firestore {
         data.email == request.auth.token.email &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
         isAllowedUsername(data) &&
-        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        isValidPhotoUrl(data) &&
         (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 32)) &&
         data.loginMethod in ['google', 'whatsapp', 'username'] &&
         (!('lastReadSurah' in data) || (data.lastReadSurah is number && data.lastReadSurah >= 1 && data.lastReadSurah <= 114)) &&
@@ -99,6 +111,7 @@ service cloud.firestore {
         incoming().email == existing().email &&
         incoming().updatedAt == request.time && (
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'photoURL', 'whatsappNumber', 'lastLoginAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['photoURL', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['lastReadSurah', 'lastReadAyah', 'lastReadSurahName', 'city', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['whatsappNumber', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'updatedAt']) ||
@@ -120,6 +133,11 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['favoriteHadithIds', 'favoriteDoaIds', 'updatedAt']);
         allow delete: if false;
       }
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow list, write: if false;
     }
   }
 }

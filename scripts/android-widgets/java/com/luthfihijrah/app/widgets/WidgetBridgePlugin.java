@@ -42,6 +42,31 @@ public class WidgetBridgePlugin extends Plugin {
   }
 
   @PluginMethod
+  public void syncQuranLastRead(PluginCall call) {
+    int surahNumber = call.getInt("surahNumber", 1);
+    String surahName = call.getString("surahName", "Al-Fatihah");
+    int ayahNumber = call.getInt("ayahNumber", 1);
+    String arabicSnippet = call.getString("arabicSnippet", "");
+    String translationSnippet = call.getString("translationSnippet", "");
+
+    Context ctx = getContext();
+    SharedPreferences prefs = ctx.getSharedPreferences(IslamicWidgetHelper.PREFS_NAME, Context.MODE_PRIVATE);
+    prefs.edit()
+        .putInt(IslamicWidgetHelper.KEY_QURAN_SURAH_NUM, Math.max(1, Math.min(114, surahNumber)))
+        .putString(IslamicWidgetHelper.KEY_QURAN_SURAH_NAME, surahName != null && !surahName.trim().isEmpty() ? surahName : "Al-Fatihah")
+        .putInt(IslamicWidgetHelper.KEY_QURAN_AYAH_NUM, Math.max(1, ayahNumber))
+        .putString(IslamicWidgetHelper.KEY_QURAN_ARABIC, arabicSnippet != null ? arabicSnippet : "")
+        .putString(IslamicWidgetHelper.KEY_QURAN_TRANSLATION, translationSnippet != null ? translationSnippet : "")
+        .apply();
+
+    IslamicWidgetHelper.updateAllWidgets(ctx);
+
+    JSObject res = new JSObject();
+    res.put("updated", true);
+    call.resolve(res);
+  }
+
+  @PluginMethod
   public void refreshAllWidgets(PluginCall call) {
     IslamicWidgetHelper.updateAllWidgets(getContext());
     JSObject res = new JSObject();
@@ -60,6 +85,7 @@ public class WidgetBridgePlugin extends Plugin {
     int calendarCount = manager.getAppWidgetIds(new ComponentName(ctx, CalendarWidgetProvider.class)).length;
     int dailyCount = manager.getAppWidgetIds(new ComponentName(ctx, DailyVerseWidgetProvider.class)).length;
     int qiblaCount = manager.getAppWidgetIds(new ComponentName(ctx, QiblaWidgetProvider.class)).length;
+    int quranCount = manager.getAppWidgetIds(new ComponentName(ctx, QuranWidgetProvider.class)).length;
 
     JSObject res = new JSObject();
     res.put("supported", true);
@@ -69,6 +95,7 @@ public class WidgetBridgePlugin extends Plugin {
     res.put("calendarCount", calendarCount);
     res.put("dailyCount", dailyCount);
     res.put("qiblaCount", qiblaCount);
+    res.put("quranCount", quranCount);
     call.resolve(res);
   }
 
@@ -89,6 +116,9 @@ public class WidgetBridgePlugin extends Plugin {
     } else if ("qibla".equals(kind)) {
       providerClass = QiblaWidgetProvider.class;
       reqCode = 4504;
+    } else if ("quran".equals(kind)) {
+      providerClass = QuranWidgetProvider.class;
+      reqCode = 4505;
     } else {
       providerClass = AdzanWidgetProvider.class;
       reqCode = 4501;

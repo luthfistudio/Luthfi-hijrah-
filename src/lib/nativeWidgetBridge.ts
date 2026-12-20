@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { CityOption } from '../data/cities';
 
-export type NativeWidgetKind = 'adzan' | 'calendar' | 'daily' | 'qibla';
+export type NativeWidgetKind = 'adzan' | 'calendar' | 'daily' | 'qibla' | 'quran';
 
 export interface NativeWidgetStatus {
   isNativeAndroid: boolean;
@@ -12,6 +12,7 @@ export interface NativeWidgetStatus {
   calendarCount?: number;
   dailyCount?: number;
   qiblaCount?: number;
+  quranCount?: number;
 }
 
 export interface PinWidgetResult {
@@ -33,6 +34,13 @@ interface WidgetBridgePlugin {
     lng: number;
     timeZone: string;
   }): Promise<{ updated: boolean }>;
+  syncQuranLastRead(options: {
+    surahNumber: number;
+    surahName: string;
+    ayahNumber: number;
+    arabicSnippet: string;
+    translationSnippet: string;
+  }): Promise<{ updated: boolean }>;
   refreshAllWidgets(): Promise<{ updated: boolean }>;
   getWidgetStatus(): Promise<{
     supported: boolean;
@@ -42,6 +50,7 @@ interface WidgetBridgePlugin {
     calendarCount?: number;
     dailyCount?: number;
     qiblaCount?: number;
+    quranCount?: number;
   }>;
   pinWidget(options: { kind: NativeWidgetKind }): Promise<{
     requested: boolean;
@@ -67,6 +76,29 @@ export async function syncCityToNativeWidgets(city: CityOption): Promise<void> {
       lat: city.lat,
       lng: city.lng,
       timeZone: city.timeZone,
+    });
+  } catch {
+    // Web/PWA or older build without native widget plugin: safely ignore
+  }
+}
+
+export async function syncQuranLastReadToNativeWidgets(payload: {
+  surahNumber: number;
+  surahName: string;
+  ayahNumber: number;
+  arabicSnippet?: string;
+  translationSnippet?: string;
+}): Promise<void> {
+  try {
+    if (!isNativeAndroidApp()) {
+      return;
+    }
+    await WidgetBridge.syncQuranLastRead({
+      surahNumber: payload.surahNumber,
+      surahName: payload.surahName,
+      ayahNumber: payload.ayahNumber,
+      arabicSnippet: payload.arabicSnippet || '',
+      translationSnippet: payload.translationSnippet || '',
     });
   } catch {
     // Web/PWA or older build without native widget plugin: safely ignore
@@ -100,6 +132,7 @@ export async function getNativeWidgetStatus(): Promise<NativeWidgetStatus> {
       calendarCount: res?.calendarCount,
       dailyCount: res?.dailyCount,
       qiblaCount: res?.qiblaCount,
+      quranCount: res?.quranCount,
     };
   } catch {
     return { isNativeAndroid: true, supported: false, canPin: false };

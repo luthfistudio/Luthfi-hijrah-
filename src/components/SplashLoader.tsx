@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { toQuranicSukun } from '../lib/arabicFormat';
 
 interface SplashLoaderProps {
   onComplete: () => void;
@@ -99,7 +100,7 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
 
         {/* Brand Wordmark */}
         <p className="mt-7 font-arabic text-2xl text-amber-300/90 leading-[2.4]" lang="ar">
-          بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ
+          {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ')}
         </p>
         <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-[0.14em] text-amber-100">
           LUTHFI HIJRAH

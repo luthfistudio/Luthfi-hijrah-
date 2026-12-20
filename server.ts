@@ -17,6 +17,7 @@ interface WhatsAppUserRecord {
   phone: string;
   displayName: string;
   username?: string;
+  photoURL?: string;
   loginMethod: 'whatsapp';
   city?: string;
   lastReadSurah?: number;
@@ -33,6 +34,7 @@ interface UsernameUserRecord {
   uid: string;
   username: string;
   displayName: string;
+  photoURL?: string;
   passwordHash: string;
   loginMethod: 'username';
   role?: 'owner' | 'user';
@@ -329,6 +331,7 @@ function sanitizeUsernameUser(u: UsernameUserRecord) {
     uid: u.uid,
     username: u.username,
     displayName: u.displayName,
+    ...(u.photoURL ? { photoURL: u.photoURL } : {}),
     loginMethod: 'username' as const,
     isOwner: u.role === 'owner' || u.username === OWNER_USERNAME,
     city: u.city,
@@ -341,6 +344,21 @@ function sanitizeUsernameUser(u: UsernameUserRecord) {
     updatedAt: u.updatedAt,
     lastLoginAt: u.lastLoginAt,
   };
+}
+
+function validateSafePhotoUrl(input: unknown): { valid: boolean; value?: string } {
+  if (input === undefined) return { valid: true };
+  if (typeof input !== 'string') return { valid: false };
+  const trimmed = input.trim();
+  if (!trimmed) return { valid: true, value: '' };
+  if (trimmed.length > 32768) return { valid: false };
+  if (
+    /^https:\/\/[^\s]+$/i.test(trimmed) ||
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+  ) {
+    return { valid: true, value: trimmed };
+  }
+  return { valid: false };
 }
 
 function isEnvOwnerPasscodeConfigured(): boolean {
@@ -982,6 +1000,7 @@ async function startServer(): Promise<void> {
     const body = (req.body || {}) as {
       username?: string;
       displayName?: string;
+      photoURL?: string;
       city?: string;
       lastReadSurah?: number;
       lastReadAyah?: number;
@@ -989,6 +1008,12 @@ async function startServer(): Promise<void> {
       favoriteHadithIds?: string[];
       favoriteDoaIds?: string[];
     };
+
+    const photoCheck = validateSafePhotoUrl(body.photoURL);
+    if (!photoCheck.valid) {
+      res.status(400).json({ error: 'Format atau ukuran foto profil tidak valid (maksimal 32 KB, JPG/PNG/WebP).' });
+      return;
+    }
 
     if (verified.method === 'username') {
       const users = readUsernameUsers();
@@ -1022,6 +1047,7 @@ async function startServer(): Promise<void> {
         ...(typeof body.displayName === 'string' && body.displayName.trim()
           ? { displayName: body.displayName.trim().slice(0, 120) }
           : {}),
+        ...(photoCheck.value !== undefined ? { photoURL: photoCheck.value } : {}),
         ...(typeof body.city === 'string' ? { city: body.city.slice(0, 80) } : {}),
         ...(typeof body.lastReadSurah === 'number' ? { lastReadSurah: body.lastReadSurah } : {}),
         ...(typeof body.lastReadAyah === 'number' ? { lastReadAyah: body.lastReadAyah } : {}),
@@ -1069,6 +1095,7 @@ async function startServer(): Promise<void> {
       ...(typeof body.displayName === 'string' && body.displayName.trim()
         ? { displayName: body.displayName.trim().slice(0, 120) }
         : {}),
+      ...(photoCheck.value !== undefined ? { photoURL: photoCheck.value } : {}),
       ...(typeof body.city === 'string' ? { city: body.city.slice(0, 80) } : {}),
       ...(typeof body.lastReadSurah === 'number' ? { lastReadSurah: body.lastReadSurah } : {}),
       ...(typeof body.lastReadAyah === 'number' ? { lastReadAyah: body.lastReadAyah } : {}),
@@ -1394,6 +1421,7 @@ async function startServer(): Promise<void> {
         uid: u.uid,
         username: u.username,
         displayName: u.displayName,
+        photoURL: u.photoURL,
         phone: u.phone,
         loginMethod: 'whatsapp' as const,
         city: u.city,
@@ -1406,6 +1434,7 @@ async function startServer(): Promise<void> {
         uid: u.uid,
         username: u.username,
         displayName: u.displayName,
+        photoURL: u.photoURL,
         phone: `@${u.username}`,
         loginMethod: 'username' as const,
         city: u.city,

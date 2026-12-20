@@ -39,6 +39,11 @@ public final class IslamicWidgetHelper {
   public static final String KEY_DAILY_MODE = "daily_mode";
   public static final String KEY_DAILY_SALT = "daily_salt";
   public static final String KEY_DAILY_DATE = "daily_date";
+  public static final String KEY_QURAN_SURAH_NUM = "quran_surah_num";
+  public static final String KEY_QURAN_SURAH_NAME = "quran_surah_name";
+  public static final String KEY_QURAN_AYAH_NUM = "quran_ayah_num";
+  public static final String KEY_QURAN_ARABIC = "quran_arabic";
+  public static final String KEY_QURAN_TRANSLATION = "quran_translation";
 
   public static final String ACTION_DAILY_WIDGET_UPDATE = "com.luthfihijrah.app.ACTION_DAILY_WIDGET_UPDATE";
 
@@ -114,6 +119,10 @@ public final class IslamicWidgetHelper {
     int[] qiblaIds = manager.getAppWidgetIds(new ComponentName(ctx, QiblaWidgetProvider.class));
     for (int id : qiblaIds) {
       QiblaWidgetProvider.updateAppWidget(ctx, manager, id);
+    }
+    int[] quranIds = manager.getAppWidgetIds(new ComponentName(ctx, QuranWidgetProvider.class));
+    for (int id : quranIds) {
+      QuranWidgetProvider.updateAppWidget(ctx, manager, id);
     }
   }
 
@@ -621,5 +630,39 @@ public final class IslamicWidgetHelper {
         .putInt(KEY_DAILY_SALT, nextSalt)
         .apply();
     updateAllWidgets(ctx);
+  }
+
+  // ---- Al-Qur'an Last Read Widget Data ----
+
+  public static class QuranLastRead {
+    public int surahNumber;
+    public String surahName;
+    public int ayahNumber;
+    public String arabic;
+    public String translation;
+  }
+
+  public static QuranLastRead getSavedQuranLastRead(Context ctx) {
+    SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    QuranLastRead q = new QuranLastRead();
+    q.surahNumber = prefs.getInt(KEY_QURAN_SURAH_NUM, 1);
+    if (q.surahNumber < 1 || q.surahNumber > 114) {
+      q.surahNumber = 1;
+    }
+    String fallbackName = (q.surahNumber >= 1 && q.surahNumber < SURAH_NAMES.length)
+        ? SURAH_NAMES[q.surahNumber]
+        : "Al-Fatihah";
+    q.surahName = prefs.getString(KEY_QURAN_SURAH_NAME, fallbackName);
+    q.ayahNumber = prefs.getInt(KEY_QURAN_AYAH_NUM, 1);
+    if (q.ayahNumber < 1) {
+      q.ayahNumber = 1;
+    }
+    q.arabic = prefs.getString(
+        KEY_QURAN_ARABIC,
+        toQuranicSukun("بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ"));
+    q.translation = prefs.getString(
+        KEY_QURAN_TRANSLATION,
+        "Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.");
+    return q;
   }
 }

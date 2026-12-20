@@ -318,7 +318,7 @@ jobs:
           else
             SIGN_NOTE="Ditandatangani dengan Keystore rilis sementara (debuggable=false, R8 minified). Pasang GitHub Secrets keystore agar update berikutnya tidak perlu uninstall."
           fi
-          NOTES="Build rilis otomatis Android Luthfi Hijrah $VERSION ($BUILD_DATE) — mencakup 4 Widget Layar Utama berpratinjau lengkap, ikon & splash resmi, Adzan Offline, HTTPS-only, serta file AAB siap Google Play Console (jika tersedia).
+          NOTES="Build rilis otomatis Android Luthfi Hijrah $VERSION ($BUILD_DATE) — mencakup 5 Widget Layar Utama berpratinjau lengkap (termasuk Al-Qur'an Terakhir Dibaca), ikon & splash resmi, Adzan Offline, HTTPS-only, serta file AAB siap Google Play Console (jika tersedia).
 
           **SHA-256 APK:** \`$SHA256\`
           **Status Signature:** $SIGN_NOTE"

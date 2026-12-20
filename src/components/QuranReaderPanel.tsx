@@ -5,6 +5,10 @@ import {
   BookmarkCheck,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Download,
   FileText,
   Languages,
@@ -14,6 +18,8 @@ import {
   Play,
   RotateCw,
   Search,
+  SkipBack,
+  SkipForward,
   Square,
   Type,
   Volume2,
@@ -47,24 +53,82 @@ function toArabicDigits(num: number): string {
     .join('');
 }
 
-function getFullSurahAudioUrl(surahNumber: number, qariSlug: string): string {
-  const padded = String(surahNumber).padStart(3, '0');
-  return `https://cdn.equran.id/audio-full/${qariSlug}/${padded}.mp3`;
+function getBasmallahAudioUrl(qariSlug: string): string {
+  return `https://cdn.equran.id/audio-partial/${qariSlug}/001001.mp3`;
 }
 
-function formatAudioDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
-  const total = Math.floor(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+function getAyahAudioUrl(surahNumber: number, ayahNumber: number, qariSlug: string, fallbackUrl?: string, qariId?: string): string {
+  if (qariId === '05' && fallbackUrl) {
+    return fallbackUrl;
   }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const paddedSurah = String(surahNumber).padStart(3, '0');
+  const paddedAyah = String(ayahNumber).padStart(3, '0');
+  return `https://cdn.equran.id/audio-partial/${qariSlug}/${paddedSurah}${paddedAyah}.mp3`;
 }
 
-export const QuranReaderPanel: React.FC = () => {
+function cancelIndonesianSpeech(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // ignore
+  }
+}
+
+function speakIndonesianMeaning(text: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      resolve();
+      return;
+    }
+    const clean = text.trim();
+    if (!clean) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const maxWait = Math.min(28000, Math.max(5000, clean.length * 140));
+    const timer = window.setTimeout(finish, maxWait);
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'id-ID';
+      utter.rate = 0.96;
+      const voices = window.speechSynthesis.getVoices();
+      const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+      if (idVoice) utter.voice = idVoice;
+      utter.onend = () => {
+        window.clearTimeout(timer);
+        finish();
+      };
+      utter.onerror = () => {
+        window.clearTimeout(timer);
+        finish();
+      };
+      window.speechSynthesis.speak(utter);
+    } catch {
+      window.clearTimeout(timer);
+      finish();
+    }
+  });
+}
+
+export interface QuranJumpTarget {
+  surahNumber: number;
+  ayahNumber?: number;
+  seq: number;
+}
+
+interface QuranReaderPanelProps {
+  jumpTarget?: QuranJumpTarget | null;
+}
+
+export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }) => {
   const { lastRead, saveLastRead } = useAuth();
   const [search, setSearch] = useState('');
   const [revelationFilter, setRevelationFilter] = useState<'Semua' | 'Makkiyah' | 'Madaniyah'>('Semua');
@@ -92,24 +156,61 @@ export const QuranReaderPanel: React.FC = () => {
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [downloadNote, setDownloadNote] = useState('');
 
-  // Per-ayah & sequential auto-play state
-  const [playingAyah, setPlayingAyah] = useState<number | null>(null);
-  const [sequentialMode, setSequentialMode] = useState(false);
-  const sequentialModeRef = useRef(false);
-
-  // Full Surah audio player state
+  // Per-ayah & Full Surah synced playback state (both highlight + auto-scroll from Basmallah to end)
+  const [playingAyah, setPlayingAyah] = useState<'basmallah' | number | null>(null);
+  const [playbackMode, setPlaybackMode] = useState<'idle' | 'single' | 'per-ayat' | 'full'>('idle');
+  const [isPaused, setIsPaused] = useState(false);
+  const [speakMeaning, setSpeakMeaning] = useState(false);
   const [selectedQariId, setSelectedQariId] = useState<string>('05');
-  const [fullSurahStatus, setFullSurahStatus] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
-  const [fullSurahCurrent, setFullSurahCurrent] = useState(0);
-  const [fullSurahDuration, setFullSurahDuration] = useState(0);
-  const [fullAudioError, setFullAudioError] = useState('');
+  const [audioError, setAudioError] = useState('');
+  const [speakingMeaningNow, setSpeakingMeaningNow] = useState(false);
+
+  // Page-open swipe transition state
+  const [pageTurn, setPageTurn] = useState<{ dir: 'next' | 'prev'; seq: number }>({
+    dir: 'next',
+    seq: 0,
+  });
 
   const [targetScrollAyah, setTargetScrollAyah] = useState<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const fullAudioRef = useRef<HTMLAudioElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const playbackRunIdRef = useRef(0);
+  const playbackModeRef = useRef<'idle' | 'single' | 'per-ayat' | 'full'>('idle');
+  const speakMeaningRef = useRef(false);
+  const isPausedRef = useRef(false);
+  const activeIndexRef = useRef<number>(-1); // -1 = basmallah, 0..n-1 = ayah index
+  const ayahsRef = useRef<QuranAyah[]>([]);
+  const selectedSurahRef = useRef<SurahMeta | null>(null);
+  const selectedQariIdRef = useRef('05');
+
+  useEffect(() => {
+    speakMeaningRef.current = speakMeaning;
+    if (!speakMeaning) {
+      cancelIndonesianSpeech();
+      setSpeakingMeaningNow(false);
+    }
+  }, [speakMeaning]);
+
+  useEffect(() => {
+    ayahsRef.current = ayahs;
+  }, [ayahs]);
+
+  useEffect(() => {
+    selectedSurahRef.current = selectedSurah;
+  }, [selectedSurah]);
+
+  useEffect(() => {
+    selectedQariIdRef.current = selectedQariId;
+  }, [selectedQariId]);
 
   useEffect(() => {
     void seedCoreSurahsOffline().then(setCachedSurahs);
+    const refreshCacheList = () => {
+      void getCachedSurahNumbers().then(setCachedSurahs);
+    };
+    window.addEventListener('lh-quran-cached-updated', refreshCacheList);
+    return () => window.removeEventListener('lh-quran-cached-updated', refreshCacheList);
   }, []);
 
   useEffect(() => {
@@ -203,32 +304,24 @@ export const QuranReaderPanel: React.FC = () => {
     });
   }, [revelationFilter, search]);
 
-  const stopFullSurahAudio = useCallback(() => {
-    if (fullAudioRef.current) {
-      fullAudioRef.current.pause();
-      fullAudioRef.current.currentTime = 0;
-      fullAudioRef.current = null;
-    }
-    setFullSurahStatus('idle');
-    setFullSurahCurrent(0);
-    setFullSurahDuration(0);
-    setFullAudioError('');
-  }, []);
-
-  const stopAyahAudio = useCallback(() => {
-    sequentialModeRef.current = false;
-    setSequentialMode(false);
+  const stopAllAudio = useCallback(() => {
+    playbackRunIdRef.current += 1;
+    playbackModeRef.current = 'idle';
+    isPausedRef.current = false;
+    activeIndexRef.current = -1;
+    setPlaybackMode('idle');
+    setIsPaused(false);
+    setPlayingAyah(null);
+    setSpeakingMeaningNow(false);
+    setAudioError('');
     if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
       audioRef.current = null;
     }
-    setPlayingAyah(null);
+    cancelIndonesianSpeech();
   }, []);
-
-  const stopAllAudio = useCallback(() => {
-    stopAyahAudio();
-    stopFullSurahAudio();
-  }, [stopAyahAudio, stopFullSurahAudio]);
 
   useEffect(() => {
     return () => {
@@ -280,11 +373,19 @@ export const QuranReaderPanel: React.FC = () => {
   };
 
   const openSurah = useCallback(
-    async (surah: SurahMeta, scrollToAyah?: number) => {
+    async (surah: SurahMeta, scrollToAyah?: number, transitionDir?: 'next' | 'prev') => {
       stopAllAudio();
+      if (transitionDir) {
+        setPageTurn((prev) => ({ dir: transitionDir, seq: prev.seq + 1 }));
+      }
       setSelectedSurah(surah);
       setTargetScrollAyah(scrollToAyah || null);
       setErrorMsg('');
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (!landscapeMode) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
 
       // 1. Offline-first IndexedDB / localStorage cache
       const offlineAyahs = await getSurahOffline(surah.number);
@@ -325,8 +426,43 @@ export const QuranReaderPanel: React.FC = () => {
         setLoading(false);
       }
     },
-    [stopAllAudio],
+    [landscapeMode, stopAllAudio],
   );
+
+  const navigateAdjacentSurah = useCallback(
+    (direction: 'next' | 'prev') => {
+      if (!selectedSurah) return;
+      const idx = QURAN_SURAHS.findIndex((s) => s.number === selectedSurah.number);
+      if (idx < 0) return;
+      const targetIdx = direction === 'next' ? idx + 1 : idx - 1;
+      if (targetIdx < 0 || targetIdx >= QURAN_SURAHS.length) return;
+      void openSurah(QURAN_SURAHS[targetIdx], undefined, direction);
+    },
+    [openSurah, selectedSurah],
+  );
+
+  const handleTouchStartSurah = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleTouchEndSurah = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const rawDx = e.changedTouches[0].clientX - start.x;
+    const rawDy = e.changedTouches[0].clientY - start.y;
+    // When CSS-rotated 90deg, horizontal screen swipe maps along clientY
+    const dx = shouldRotate90 ? rawDy : rawDx;
+    const dy = shouldRotate90 ? rawDx : rawDy;
+    if (Math.abs(dx) >= 75 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+      if (dx < 0) {
+        navigateAdjacentSurah('next');
+      } else {
+        navigateAdjacentSurah('prev');
+      }
+    }
+  };
 
   useEffect(() => {
     if (targetScrollAyah && ayahs.length > 0) {
@@ -338,153 +474,201 @@ export const QuranReaderPanel: React.FC = () => {
     }
   }, [ayahs, targetScrollAyah, readerMode, showLatin, showMeaning]);
 
-  const playAyahAtIndex = useCallback(
-    async (index: number, continueAfter: boolean) => {
-      const ayah = ayahs[index];
-      if (!ayah) {
-        stopAyahAudio();
+  const lastHandledJumpSeqRef = useRef<number>(0);
+  useEffect(() => {
+    if (!jumpTarget || jumpTarget.seq === lastHandledJumpSeqRef.current) return;
+    lastHandledJumpSeqRef.current = jumpTarget.seq;
+    const surah = QURAN_SURAHS.find((s) => s.number === jumpTarget.surahNumber);
+    if (surah) {
+      void openSurah(surah, jumpTarget.ayahNumber);
+    }
+  }, [jumpTarget, openSurah]);
+
+  const scrollActiveElementIntoView = useCallback((elementId: string) => {
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      if (landscapeMode && scrollContainerRef.current) {
+        try {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch {
+          // fallback
+        }
+      } else {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }, [landscapeMode]);
+
+  const playSegmentAt = useCallback(
+    async (
+      index: number,
+      mode: 'single' | 'per-ayat' | 'full',
+      overrideQariId?: string,
+      includeMeaningOverride?: boolean,
+    ) => {
+      const surah = selectedSurahRef.current;
+      const list = ayahsRef.current;
+      if (!surah || list.length === 0) {
+        stopAllAudio();
+        return;
+      }
+
+      const hasBasmallah = surah.number !== 1 && surah.number !== 9;
+      if (index === -1 && !hasBasmallah) {
+        await playSegmentAt(0, mode, overrideQariId, includeMeaningOverride);
+        return;
+      }
+      if (index >= list.length) {
+        stopAllAudio();
         return;
       }
 
       if (audioRef.current) {
+        audioRef.current.onended = null;
+        audioRef.current.onerror = null;
         audioRef.current.pause();
         audioRef.current = null;
       }
+      cancelIndonesianSpeech();
+      setSpeakingMeaningNow(false);
 
-      const paddedSurah = selectedSurah ? String(selectedSurah.number).padStart(3, '0') : '001';
-      const paddedAyah = String(ayah.nomorAyat).padStart(3, '0');
-      const selectedQari =
-        QURAN_QARI_OPTIONS.find((q) => q.id === selectedQariId) || QURAN_QARI_OPTIONS[0];
-      const audioSrc =
-        selectedQari.id === '05' && ayah.audio
-          ? ayah.audio
-          : `https://cdn.equran.id/audio-partial/${selectedQari.slug}/${paddedSurah}${paddedAyah}.mp3`;
+      const runId = ++playbackRunIdRef.current;
+      playbackModeRef.current = mode;
+      isPausedRef.current = false;
+      activeIndexRef.current = index;
+      setPlaybackMode(mode);
+      setIsPaused(false);
+      setAudioError('');
+
+      const qariId = overrideQariId || selectedQariIdRef.current;
+      const qari = QURAN_QARI_OPTIONS.find((q) => q.id === qariId) || QURAN_QARI_OPTIONS[0];
+      const isBasmallah = index === -1;
+      const ayah = isBasmallah ? null : list[index];
+      const audioSrc = isBasmallah
+        ? getBasmallahAudioUrl(qari.slug)
+        : getAyahAudioUrl(surah.number, ayah!.nomorAyat, qari.slug, ayah?.audio, qari.id);
+
+      setPlayingAyah(isBasmallah ? 'basmallah' : ayah!.nomorAyat);
+      scrollActiveElementIntoView(isBasmallah ? 'ayah-basmallah' : `ayah-${ayah!.nomorAyat}`);
 
       try {
         const audio = new Audio(audioSrc);
         audioRef.current = audio;
-        setPlayingAyah(ayah.nomorAyat);
-
-        const el = document.getElementById(`ayah-${ayah.nomorAyat}`);
-        if (el && continueAfter) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
 
         audio.onended = () => {
-          if (continueAfter && sequentialModeRef.current && index + 1 < ayahs.length) {
-            void playAyahAtIndex(index + 1, true);
-          } else {
-            setPlayingAyah(null);
-            sequentialModeRef.current = false;
-            setSequentialMode(false);
-          }
+          void (async () => {
+            if (playbackRunIdRef.current !== runId || isPausedRef.current) return;
+
+            const shouldSpeak =
+              includeMeaningOverride !== undefined
+                ? includeMeaningOverride
+                : speakMeaningRef.current;
+            if (shouldSpeak) {
+              const textToRead = isBasmallah
+                ? 'Dengan nama Allah Yang Maha Pengasih, Maha Penyayang.'
+                : ayah?.teksIndonesia || '';
+              if (textToRead) {
+                setSpeakingMeaningNow(true);
+                await speakIndonesianMeaning(textToRead);
+                if (playbackRunIdRef.current !== runId) return;
+                setSpeakingMeaningNow(false);
+              }
+            }
+
+            if (playbackRunIdRef.current !== runId || isPausedRef.current) return;
+
+            if (mode === 'full' || mode === 'per-ayat') {
+              const nextIndex = index + 1;
+              if (nextIndex < list.length) {
+                await playSegmentAt(nextIndex, mode, qariId);
+              } else {
+                stopAllAudio();
+              }
+            } else {
+              stopAllAudio();
+            }
+          })();
         };
+
         audio.onerror = () => {
-          setPlayingAyah(null);
-          sequentialModeRef.current = false;
-          setSequentialMode(false);
+          if (playbackRunIdRef.current !== runId) return;
+          setAudioError(
+            'Audio murottal membutuhkan koneksi internet. Teks Mushaf tetap bisa dibaca offline.',
+          );
+          stopAllAudio();
         };
+
         await audio.play();
       } catch {
-        setPlayingAyah(null);
-        sequentialModeRef.current = false;
-        setSequentialMode(false);
+        if (playbackRunIdRef.current !== runId) return;
+        setAudioError('Gagal memutar audio murottal. Pastikan koneksi internet aktif.');
+        stopAllAudio();
       }
     },
-    [ayahs, selectedQariId, selectedSurah, stopAyahAudio],
+    [scrollActiveElementIntoView, stopAllAudio],
   );
 
   const handlePlayAyah = async (ayah: QuranAyah) => {
-    stopFullSurahAudio();
-    if (playingAyah === ayah.nomorAyat && !sequentialMode) {
-      stopAyahAudio();
+    if (playingAyah === ayah.nomorAyat && playbackMode === 'single') {
+      stopAllAudio();
       return;
     }
     const idx = ayahs.findIndex((a) => a.nomorAyat === ayah.nomorAyat);
-    sequentialModeRef.current = false;
-    setSequentialMode(false);
-    await playAyahAtIndex(idx >= 0 ? idx : 0, false);
+    const hasBasmallah = selectedSurah && selectedSurah.number !== 1 && selectedSurah.number !== 9;
+    // Saat menekan Dengar Ayat pada ayat 1, baca Basmallah dulu agar sesuai permintaan
+    if (idx === 0 && hasBasmallah) {
+      await playSegmentAt(-1, 'full');
+      return;
+    }
+    await playSegmentAt(idx >= 0 ? idx : 0, 'single');
   };
 
-  const handleToggleSequentialAyah = async () => {
-    stopFullSurahAudio();
-    if (sequentialMode) {
-      stopAyahAudio();
+  const handleTogglePerAyat = async () => {
+    if (playbackMode === 'per-ayat') {
+      stopAllAudio();
       return;
     }
     if (ayahs.length === 0) return;
-    sequentialModeRef.current = true;
-    setSequentialMode(true);
-    await playAyahAtIndex(0, true);
+    const hasBasmallah = selectedSurah && selectedSurah.number !== 1 && selectedSurah.number !== 9;
+    await playSegmentAt(hasBasmallah ? -1 : 0, 'per-ayat');
   };
 
   const handleToggleFullSurah = async (overrideQariId?: string) => {
-    if (!selectedSurah) return;
-    stopAyahAudio();
-    setFullAudioError('');
+    if (!selectedSurah || ayahs.length === 0) return;
 
-    if (!overrideQariId && fullAudioRef.current) {
-      if (fullSurahStatus === 'playing') {
-        fullAudioRef.current.pause();
-        setFullSurahStatus('paused');
+    if (!overrideQariId && playbackMode === 'full') {
+      if (!isPaused && audioRef.current) {
+        audioRef.current.pause();
+        cancelIndonesianSpeech();
+        setSpeakingMeaningNow(false);
+        isPausedRef.current = true;
+        setIsPaused(true);
         return;
       }
-      if (fullSurahStatus === 'paused') {
+      if (isPaused && audioRef.current) {
+        isPausedRef.current = false;
+        setIsPaused(false);
         try {
-          await fullAudioRef.current.play();
-          setFullSurahStatus('playing');
+          await audioRef.current.play();
         } catch {
-          setFullAudioError('Gagal melanjutkan audio surah.');
-          setFullSurahStatus('idle');
+          await playSegmentAt(activeIndexRef.current, 'full');
         }
         return;
       }
     }
 
-    stopFullSurahAudio();
-    const qariId = overrideQariId || selectedQariId;
-    const qari = QURAN_QARI_OPTIONS.find((q) => q.id === qariId) || QURAN_QARI_OPTIONS[0];
-    const url = getFullSurahAudioUrl(selectedSurah.number, qari.slug);
-
-    try {
-      setFullSurahStatus('loading');
-      const audio = new Audio(url);
-      fullAudioRef.current = audio;
-
-      audio.onloadedmetadata = () => {
-        if (Number.isFinite(audio.duration)) {
-          setFullSurahDuration(audio.duration);
-        }
-      };
-      audio.ontimeupdate = () => {
-        setFullSurahCurrent(audio.currentTime);
-        if (Number.isFinite(audio.duration)) {
-          setFullSurahDuration(audio.duration);
-        }
-      };
-      audio.onended = () => {
-        setFullSurahStatus('idle');
-        setFullSurahCurrent(0);
-      };
-      audio.onerror = () => {
-        setFullSurahStatus('idle');
-        setFullAudioError(
-          'Audio penuh membutuhkan koneksi internet. Gunakan mode baca offline kapan saja.',
-        );
-      };
-
-      await audio.play();
-      setFullSurahStatus('playing');
-    } catch {
-      setFullSurahStatus('idle');
-      setFullAudioError('Gagal memutar audio penuh. Pastikan koneksi internet aktif.');
-    }
+    const hasBasmallah = selectedSurah.number !== 1 && selectedSurah.number !== 9;
+    await playSegmentAt(hasBasmallah ? -1 : 0, 'full', overrideQariId);
   };
 
-  const handleSeekFullSurah = (value: number) => {
-    if (!fullAudioRef.current) return;
-    fullAudioRef.current.currentTime = value;
-    setFullSurahCurrent(value);
+  const handleStepPlayback = (delta: -1 | 1) => {
+    if (!selectedSurah || ayahs.length === 0) return;
+    const hasBasmallah = selectedSurah.number !== 1 && selectedSurah.number !== 9;
+    const minIdx = hasBasmallah ? -1 : 0;
+    const nextIdx = Math.max(minIdx, Math.min(ayahs.length - 1, activeIndexRef.current + delta));
+    const targetMode = playbackMode === 'idle' ? 'full' : playbackMode;
+    void playSegmentAt(nextIdx, targetMode);
   };
 
   const handleSwitchMode = (nextMode: 'mushaf' | 'terjemah') => {
@@ -513,32 +697,46 @@ export const QuranReaderPanel: React.FC = () => {
   if (selectedSurah) {
     const isWideMode = landscapeMode || isViewportLandscape;
     const showInlineDetailsInMushaf = showLatin || showMeaning;
+    const surahIndex = QURAN_SURAHS.findIndex((s) => s.number === selectedSurah.number);
+    const prevSurahMeta = surahIndex > 0 ? QURAN_SURAHS[surahIndex - 1] : null;
+    const nextSurahMeta =
+      surahIndex >= 0 && surahIndex < QURAN_SURAHS.length - 1 ? QURAN_SURAHS[surahIndex + 1] : null;
 
-    const landscapeWrapperStyle: React.CSSProperties | undefined = shouldRotate90
+    const scrollByStep = (delta: number) => {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollBy({ top: delta, behavior: 'smooth' });
+      } else {
+        window.scrollBy({ top: delta, behavior: 'smooth' });
+      }
+    };
+
+    const rotatedBoxStyle: React.CSSProperties | undefined = shouldRotate90
       ? {
-          width: '100dvh',
-          height: '100dvw',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%) rotate(90deg)',
+          width: `${windowSize.height}px`,
+          height: `${windowSize.width}px`,
+          transform: 'rotate(90deg)',
           transformOrigin: 'center center',
         }
       : undefined;
 
-    return (
+    const innerScrollStyle: React.CSSProperties = {
+      WebkitOverflowScrolling: 'touch',
+      touchAction: 'pan-y',
+    };
+
+    const readerInnerContent = (
       <div
-        style={landscapeWrapperStyle}
-        className={
-          landscapeMode
-            ? `fixed z-50 overflow-y-auto overflow-x-hidden bg-[#F4EBD7] ${
-                shouldRotate90
-                  ? 'px-4 py-3'
-                  : 'inset-0 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] py-3'
-              }`
-            : 'space-y-5'
-        }
+        key={`${selectedSurah.number}-${pageTurn.seq}`}
+        onTouchStart={handleTouchStartSurah}
+        onTouchEnd={handleTouchEndSurah}
+        className={`${isWideMode ? 'w-full max-w-none space-y-3' : 'space-y-5'} ${
+          pageTurn.seq > 0
+            ? pageTurn.dir === 'next'
+              ? 'animate-page-open-next'
+              : 'animate-page-open-prev'
+            : ''
+        }`}
       >
-        <div className={isWideMode ? 'w-full max-w-none space-y-3' : 'space-y-5'}>
           {/* Top Control Bar */}
           <div
             className={`flex flex-wrap items-center justify-between gap-2.5 border border-emerald-900/15 bg-[#044E3B] text-white ${
@@ -727,7 +925,9 @@ export const QuranReaderPanel: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-800">
                 <Volume2 className="h-4 w-4 shrink-0" />
-                <span>Murottal QS. {selectedSurah.nameLatin} ({ayahs.length || selectedSurah.ayatCount} Ayat)</span>
+                <span>
+                  Murottal QS. {selectedSurah.nameLatin} ({ayahs.length || selectedSurah.ayatCount} Ayat)
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -737,8 +937,8 @@ export const QuranReaderPanel: React.FC = () => {
                   onChange={(e) => {
                     const nextId = e.target.value;
                     setSelectedQariId(nextId);
-                    if (fullSurahStatus === 'playing' || fullSurahStatus === 'paused') {
-                      void handleToggleFullSurah(nextId);
+                    if (playbackMode !== 'idle') {
+                      void playSegmentAt(activeIndexRef.current, playbackMode, nextId);
                     }
                   }}
                   className="min-h-[36px] rounded-xl border border-emerald-900/15 bg-[#FBF9F2] px-3 py-1 text-xs font-semibold text-emerald-950 focus:border-emerald-700 focus:outline-none"
@@ -752,22 +952,34 @@ export const QuranReaderPanel: React.FC = () => {
 
                 <button
                   type="button"
-                  onClick={() => void handleToggleFullSurah()}
-                  disabled={fullSurahStatus === 'loading'}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  aria-pressed={speakMeaning}
+                  onClick={() => setSpeakMeaning((v) => !v)}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    speakMeaning
+                      ? 'border-amber-500 bg-amber-400 text-emerald-950'
+                      : 'border-emerald-900/15 bg-[#FBF9F2] text-emerald-900 hover:bg-emerald-50'
+                  }`}
                 >
-                  {fullSurahStatus === 'playing' ? (
+                  <Languages className="h-3.5 w-3.5" />
+                  <span>Baca Arti: {speakMeaning ? 'ON' : 'OFF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleToggleFullSurah()}
+                  disabled={ayahs.length === 0}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  {playbackMode === 'full' && !isPaused ? (
                     <>
                       <Pause className="h-3.5 w-3.5" />
                       <span>Jeda Full</span>
                     </>
-                  ) : fullSurahStatus === 'paused' ? (
+                  ) : playbackMode === 'full' && isPaused ? (
                     <>
                       <Play className="h-3.5 w-3.5" />
                       <span>Lanjut Full</span>
                     </>
-                  ) : fullSurahStatus === 'loading' ? (
-                    <span>Memuat...</span>
                   ) : (
                     <>
                       <Play className="h-3.5 w-3.5" />
@@ -776,31 +988,22 @@ export const QuranReaderPanel: React.FC = () => {
                   )}
                 </button>
 
-                {fullSurahStatus !== 'idle' && (
-                  <button
-                    type="button"
-                    onClick={stopFullSurahAudio}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
-                  >
-                    <Square className="h-3 w-3 fill-current" />
-                    <span>Stop</span>
-                  </button>
-                )}
-
                 <button
                   type="button"
-                  onClick={() => void handleToggleSequentialAyah()}
+                  onClick={() => void handleTogglePerAyat()}
                   disabled={ayahs.length === 0}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    sequentialMode
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
+                    playbackMode === 'per-ayat'
                       ? 'border-amber-500 bg-amber-500 text-emerald-950'
                       : 'border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-50'
                   }`}
                 >
-                  {sequentialMode ? (
+                  {playbackMode === 'per-ayat' ? (
                     <>
                       <Square className="h-3.5 w-3.5 fill-current" />
-                      <span>Henti (Ayat {playingAyah || 1})</span>
+                      <span>
+                        Henti ({playingAyah === 'basmallah' ? 'Basmallah' : `Ayat ${playingAyah || 1}`})
+                      </span>
                     </>
                   ) : (
                     <>
@@ -809,30 +1012,57 @@ export const QuranReaderPanel: React.FC = () => {
                     </>
                   )}
                 </button>
+
+                {playbackMode !== 'idle' && (
+                  <button
+                    type="button"
+                    onClick={stopAllAudio}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                  >
+                    <Square className="h-3 w-3 fill-current" />
+                    <span>Stop</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {fullSurahStatus !== 'idle' && (
-              <div className="rounded-xl border border-emerald-900/10 bg-[#FBF9F2] p-2.5 space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-emerald-900/80">
-                  <span className="font-semibold">Memutar QS. {selectedSurah.nameLatin}</span>
-                  <span className="font-mono tabular-nums">
-                    {formatAudioDuration(fullSurahCurrent)} / {formatAudioDuration(fullSurahDuration)}
+            {playbackMode !== 'idle' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-[#FBF9F2] px-3 py-2 text-xs text-emerald-950">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">
+                    {playbackMode === 'full' ? 'Full Surah' : playbackMode === 'per-ayat' ? 'Per Ayat' : 'Ayat Tunggal'}:{' '}
+                    {playingAyah === 'basmallah'
+                      ? 'Basmallah'
+                      : `Ayat ${playingAyah || 1} dari ${ayahs.length}`}
                   </span>
+                  {speakingMeaningNow && (
+                    <span className="rounded-md bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-950">
+                      Membaca terjemahan...
+                    </span>
+                  )}
                 </div>
-                <input
-                  type="range"
-                  aria-label="Progres audio surah penuh"
-                  min={0}
-                  max={fullSurahDuration > 0 ? fullSurahDuration : 100}
-                  value={fullSurahCurrent}
-                  onChange={(e) => handleSeekFullSurah(Number(e.target.value))}
-                  className="w-full accent-[#044E3B] cursor-pointer"
-                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleStepPlayback(-1)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-50 cursor-pointer"
+                    aria-label="Sebelumnya"
+                  >
+                    <SkipBack className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStepPlayback(1)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-50 cursor-pointer"
+                    aria-label="Berikutnya"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 
-            {fullAudioError && <p className="text-xs text-red-700">{fullAudioError}</p>}
+            {audioError && <p className="text-xs text-red-700">{audioError}</p>}
           </div>
 
           {loading && (
@@ -873,10 +1103,13 @@ export const QuranReaderPanel: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Bismillah with Quranic Sukun */}
+                {/* Bismillah with Quranic Sukun + synced highlight */}
                 {selectedSurah.number !== 1 && selectedSurah.number !== 9 && (
                   <p
-                    className="mb-6 text-center font-arabic text-2xl sm:text-4xl text-emerald-950 leading-[2.6]"
+                    id="ayah-basmallah"
+                    className={`mb-6 mx-auto w-fit px-4 py-1 text-center font-arabic text-2xl sm:text-4xl text-emerald-950 leading-[2.6] transition-all duration-300 ${
+                      playingAyah === 'basmallah' ? 'ayah-active-highlight' : ''
+                    }`}
                     lang="ar"
                   >
                     {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
@@ -904,9 +1137,9 @@ export const QuranReaderPanel: React.FC = () => {
                           <span
                             key={ayah.nomorAyat}
                             id={`ayah-${ayah.nomorAyat}`}
-                            className={`inline rounded-lg px-1 transition-colors ${
+                            className={`inline rounded-lg px-1 transition-all duration-300 ${
                               isPlaying
-                                ? 'bg-amber-300/45 text-emerald-950'
+                                ? 'ayah-active-highlight text-emerald-950'
                                 : isMarked
                                   ? 'bg-emerald-200/55 text-emerald-950'
                                   : 'hover:bg-amber-200/20'
@@ -955,9 +1188,9 @@ export const QuranReaderPanel: React.FC = () => {
                         <div
                           key={ayah.nomorAyat}
                           id={`ayah-${ayah.nomorAyat}`}
-                          className={`py-5 first:pt-2 last:pb-2 rounded-xl transition-colors ${
+                          className={`py-5 first:pt-2 last:pb-2 rounded-xl transition-all duration-300 ${
                             isPlaying
-                              ? 'bg-amber-200/35 px-3'
+                              ? 'ayah-active-highlight px-3'
                               : isMarked
                                 ? 'bg-emerald-100/55 px-3'
                                 : ''
@@ -1054,7 +1287,14 @@ export const QuranReaderPanel: React.FC = () => {
           {!loading && !errorMsg && ayahs.length > 0 && readerMode === 'terjemah' && (
             <div className="space-y-4">
               {selectedSurah.number !== 1 && selectedSurah.number !== 9 && (
-                <div className="rounded-2xl border border-emerald-900/10 bg-[#FBF6EA] py-4 text-center">
+                <div
+                  id="ayah-basmallah"
+                  className={`rounded-2xl border py-4 text-center transition-all duration-300 ${
+                    playingAyah === 'basmallah'
+                      ? 'border-amber-500 ayah-active-highlight'
+                      : 'border-emerald-900/10 bg-[#FBF6EA]'
+                  }`}
+                >
                   <p className="font-arabic text-3xl text-emerald-950 leading-[2.6]" lang="ar">
                     {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
                   </p>
@@ -1072,10 +1312,12 @@ export const QuranReaderPanel: React.FC = () => {
                     <article
                       id={`ayah-${ayah.nomorAyat}`}
                       key={ayah.nomorAyat}
-                      className={`rounded-2xl border p-5 sm:p-6 transition-colors ${
-                        isMarked
-                          ? 'border-amber-500 bg-amber-50/50'
-                          : 'border-emerald-900/10 bg-white'
+                      className={`rounded-2xl border p-5 sm:p-6 transition-all duration-300 ${
+                        isPlaying
+                          ? 'border-amber-500 ayah-active-highlight'
+                          : isMarked
+                            ? 'border-amber-500 bg-amber-50/50'
+                            : 'border-emerald-900/10 bg-white'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-900/10 pb-3">
@@ -1161,9 +1403,84 @@ export const QuranReaderPanel: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
+
+          {/* Swipe / Button Navigation to Adjacent Surah */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-900/10 bg-white px-4 py-3">
+            <button
+              type="button"
+              disabled={!prevSurahMeta}
+              onClick={() => navigateAdjacentSurah('prev')}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-emerald-900/15 bg-emerald-50/60 px-3.5 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {prevSurahMeta ? `${prevSurahMeta.number}. ${prevSurahMeta.nameLatin}` : 'Awal Al-Qur\'an'}
+              </span>
+            </button>
+
+            <span className="hidden sm:inline text-[11px] text-emerald-900/60">
+              Geser layar kiri / kanan untuk membuka surah berikutnya
+            </span>
+
+            <button
+              type="button"
+              disabled={!nextSurahMeta}
+              onClick={() => navigateAdjacentSurah('next')}
+              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#044E3B] px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer disabled:opacity-40"
+            >
+              <span className="truncate">
+                {nextSurahMeta ? `${nextSurahMeta.number}. ${nextSurahMeta.nameLatin}` : 'Akhir Al-Qur\'an'}
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            </button>
+          </div>
       </div>
     );
+
+    if (landscapeMode) {
+      return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#F4EBD7] overflow-hidden">
+          <div
+            style={rotatedBoxStyle}
+            className={
+              shouldRotate90
+                ? 'flex flex-col overflow-hidden bg-[#F4EBD7]'
+                : 'flex h-full w-full flex-col overflow-hidden bg-[#F4EBD7]'
+            }
+          >
+            <div
+              ref={scrollContainerRef}
+              style={innerScrollStyle}
+              className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3 pb-16"
+            >
+              {readerInnerContent}
+            </div>
+
+            {/* Compact floating scroll helper for rotated WebView */}
+            <div className="pointer-events-auto absolute bottom-3 right-3 z-40 flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-[#044E3B]/90 px-2 py-1 text-amber-100 shadow-lg">
+              <button
+                type="button"
+                onClick={() => scrollByStep(-280)}
+                className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-emerald-800 cursor-pointer"
+                aria-label="Gulir ke atas"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollByStep(280)}
+                className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-emerald-800 cursor-pointer"
+                aria-label="Gulir ke bawah"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return <div className="space-y-5">{readerInnerContent}</div>;
   }
 
   return (

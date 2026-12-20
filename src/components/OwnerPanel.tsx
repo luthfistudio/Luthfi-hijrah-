@@ -3,13 +3,14 @@ import { collection, getDocs, limit, orderBy, query, Timestamp } from 'firebase/
 import { CheckCircle2, Download, ExternalLink, RefreshCw, Search, ShieldCheck, Smartphone, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { type ApkReleaseInfo, triggerDirectApkDownload, usePWAInstall } from '../hooks/usePWAInstall';
-import { buildApiUrl, buildAuthHeaders } from '../lib/apiClient';
+import { buildApiUrl, buildAuthHeaders, isApiConfiguredForCurrentPlatform } from '../lib/apiClient';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 interface UnifiedUserRow {
   uid: string;
   username?: string;
   displayName: string;
+  photoURL?: string;
   contact: string;
   whatsappNumber?: string;
   loginMethod: 'google' | 'whatsapp' | 'username';
@@ -61,20 +62,35 @@ export const OwnerPanel: React.FC = () => {
 
     const combined: UnifiedUserRow[] = [];
 
-    // 1. Fetch Google/Gmail users from Firestore if signed in with Google Owner
+    const seenKeys = new Set<string>();
+
+    // 1. Fetch users from Cloud Firestore when signed in via Firebase Owner (admins/{uid} or verified email)
     if (firebaseUser) {
       try {
         const q = query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(200));
         const snap = await getDocs(q);
         snap.forEach((docSnap) => {
           const d = docSnap.data();
+          const method: 'google' | 'whatsapp' | 'username' =
+            d.loginMethod === 'username' || d.loginMethod === 'whatsapp' || d.loginMethod === 'google'
+              ? d.loginMethod
+              : 'google';
+          const uid = String(d.uid || docSnap.id);
+          const photo = typeof d.photoURL === 'string' && d.photoURL ? d.photoURL : undefined;
+          seenKeys.add(`${method}-${uid}`);
           combined.push({
-            uid: String(d.uid || docSnap.id),
+            uid,
             username: typeof d.username === 'string' ? d.username : undefined,
-            displayName: String(d.displayName || 'Pengguna Google'),
-            contact: String(d.email || '-'),
+            displayName: String(d.displayName || 'Jamaah Luthfi Hijrah'),
+            photoURL: photo,
+            contact:
+              method === 'whatsapp' && typeof d.whatsappNumber === 'string'
+                ? d.whatsappNumber
+                : method === 'username' && typeof d.username === 'string'
+                  ? `@${d.username}`
+                  : String(d.email || '-'),
             whatsappNumber: typeof d.whatsappNumber === 'string' ? d.whatsappNumber : undefined,
-            loginMethod: 'google',
+            loginMethod: method,
             city: typeof d.city === 'string' ? d.city : undefined,
             lastReadLabel:
               d.lastReadSurahName && d.lastReadAyah
@@ -86,59 +102,71 @@ export const OwnerPanel: React.FC = () => {
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, 'users');
+        setErrorMsg(
+          'Akses Firestore ke daftar pengguna belum diizinkan. Pastikan dokumen admins/{UID} sudah dibuat di Firebase Console.',
+        );
       }
     }
 
-    // 2. Fetch Username & WhatsApp users from verified owner endpoint (cookie or Bearer ID token)
-    try {
-      const headers = buildAuthHeaders();
-      if (firebaseUser) {
-        const idToken = await firebaseUser.getIdToken();
-        headers.Authorization = `Bearer ${idToken}`;
-      }
-      const resp = await fetch(buildApiUrl('/api/owner/whatsapp-users'), {
-        credentials: 'include',
-        headers,
-      });
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          users?: Array<{
-            uid: string;
-            username?: string;
-            displayName: string;
-            phone: string;
-            loginMethod?: 'username' | 'whatsapp';
-            city?: string;
-            lastReadSurahName?: string;
-            lastReadAyah?: number;
-            createdAt: string;
-            lastLoginAt: string;
-          }>;
-        };
-        for (const u of data.users || []) {
-          const method = u.loginMethod || 'whatsapp';
-          combined.push({
-            uid: u.uid,
-            username: u.username,
-            displayName: u.displayName,
-            contact: u.phone,
-            whatsappNumber: method === 'whatsapp' ? u.phone : undefined,
-            loginMethod: method,
-            city: u.city,
-            lastReadLabel:
-              u.lastReadSurahName && u.lastReadAyah
-                ? `${u.lastReadSurahName} : ${u.lastReadAyah}`
-                : undefined,
-            createdAt: u.createdAt,
-            lastLoginAt: u.lastLoginAt,
-          });
+    // 2. Fetch Username & WhatsApp users from Express server when configured (web/PWA/custom API)
+    if (isApiConfiguredForCurrentPlatform()) {
+      try {
+        const headers = buildAuthHeaders();
+        if (firebaseUser) {
+          const idToken = await firebaseUser.getIdToken();
+          headers.Authorization = `Bearer ${idToken}`;
         }
-      } else {
-        const errData = (await resp.json().catch(() => ({}))) as { error?: string };
-        setErrorMsg(errData.error || 'Gagal memuat database pengguna server.');
+        const resp = await fetch(buildApiUrl('/api/owner/whatsapp-users'), {
+          credentials: 'include',
+          headers,
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            users?: Array<{
+              uid: string;
+              username?: string;
+              displayName: string;
+              photoURL?: string;
+              phone: string;
+              loginMethod?: 'username' | 'whatsapp';
+              city?: string;
+              lastReadSurahName?: string;
+              lastReadAyah?: number;
+              createdAt: string;
+              lastLoginAt: string;
+            }>;
+          };
+          for (const u of data.users || []) {
+            const method = u.loginMethod || 'whatsapp';
+            const dedupKey = `${method}-${u.uid}`;
+            if (seenKeys.has(dedupKey)) continue;
+            seenKeys.add(dedupKey);
+            combined.push({
+              uid: u.uid,
+              username: u.username,
+              displayName: u.displayName,
+              photoURL: typeof u.photoURL === 'string' && u.photoURL ? u.photoURL : undefined,
+              contact: u.phone,
+              whatsappNumber: method === 'whatsapp' ? u.phone : undefined,
+              loginMethod: method,
+              city: u.city,
+              lastReadLabel:
+                u.lastReadSurahName && u.lastReadAyah
+                  ? `${u.lastReadSurahName} : ${u.lastReadAyah}`
+                  : undefined,
+              createdAt: u.createdAt,
+              lastLoginAt: u.lastLoginAt,
+            });
+          }
+        } else if (!firebaseUser) {
+          const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+          setErrorMsg(errData.error || 'Gagal memuat database pengguna server.');
+        }
+      } catch (err) {
+        if (!firebaseUser) {
+          setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat database pengguna server.');
+        }
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat database pengguna server.');
     }
 
     combined.sort((a, b) => new Date(b.lastLoginAt).getTime() - new Date(a.lastLoginAt).getTime());
@@ -147,7 +175,7 @@ export const OwnerPanel: React.FC = () => {
   }, [firebaseUser, isOwner]);
 
   const fetchApkConfig = useCallback(async () => {
-    if (!isOwner) return;
+    if (!isOwner || !isApiConfiguredForCurrentPlatform()) return;
     try {
       const headers = buildAuthHeaders();
       if (firebaseUser) {
@@ -528,10 +556,26 @@ export const OwnerPanel: React.FC = () => {
                 filtered.map((row) => (
                   <tr key={`${row.loginMethod}-${row.uid}`} className="hover:bg-emerald-50/40">
                     <td className="px-5 py-3.5">
-                      <p className="font-semibold text-emerald-950">{row.displayName}</p>
-                      {row.username && (
-                        <p className="font-mono text-xs text-emerald-800/75">@{row.username}</p>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {row.photoURL ? (
+                          <img
+                            src={row.photoURL}
+                            alt={row.displayName}
+                            referrerPolicy="no-referrer"
+                            className="h-9 w-9 rounded-full object-cover border border-amber-400/70 shrink-0"
+                          />
+                        ) : (
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-900 text-amber-200 text-xs font-bold shrink-0">
+                            {row.displayName.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-emerald-950 truncate">{row.displayName}</p>
+                          {row.username && (
+                            <p className="font-mono text-xs text-emerald-800/75 truncate">@{row.username}</p>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 text-emerald-900/80">
                       <div>{row.contact}</div>
@@ -546,7 +590,7 @@ export const OwnerPanel: React.FC = () => {
                         ? 'Google / Gmail'
                         : row.loginMethod === 'username'
                           ? 'Username'
-                          : 'WhatsApp OTP'}
+                          : 'WhatsApp'}
                     </td>
                     <td className="px-5 py-3.5 text-xs text-emerald-900/75">
                       {row.lastReadLabel || '—'}

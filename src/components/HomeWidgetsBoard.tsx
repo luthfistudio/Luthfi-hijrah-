@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Coordinates, Qibla } from 'adhan';
 import {
+  BookOpen,
   CalendarDays,
   Check,
   Compass,
@@ -12,7 +13,9 @@ import {
   Smartphone,
   Volume2,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import type { CityOption } from '../data/cities';
+import { QURAN_SURAHS } from '../data/quranMeta';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { speakArabicLesson } from '../lib/audioEngine';
@@ -33,6 +36,7 @@ import {
   type NativeWidgetKind,
   type NativeWidgetStatus,
 } from '../lib/nativeWidgetBridge';
+import { getCachedSurahNumbers, getSurahOffline } from '../lib/offlineQuran';
 
 export interface WidgetPrayerEntry {
   key: string;
@@ -51,7 +55,24 @@ interface HomeWidgetsBoardProps {
   onDetectGps: () => void;
   gpsLoading: boolean;
   onOpenIbadahTool?: (tool: 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat') => void;
+  onOpenQuranSurah?: (surahNumber: number, ayahNumber?: number) => void;
 }
+
+const QUICK_SURAH_SHORTCUTS = [
+  { number: 1, label: 'Al-Fatihah' },
+  { number: 36, label: 'Yasin' },
+  { number: 18, label: 'Al-Kahfi' },
+  { number: 67, label: 'Al-Mulk' },
+  { number: 56, label: "Al-Waqi'ah" },
+] as const;
+
+const DEFAULT_QURAN_PREVIEW = {
+  surahNumber: 1,
+  surahName: 'Al-Fatihah',
+  ayahNumber: 1,
+  arabic: 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
+  translation: 'Dengan nama Allah Yang Maha Pengasih lagi Maha Penyayang.',
+};
 
 const KAABA_LAT = 21.422487;
 const KAABA_LNG = 39.826206;
@@ -91,7 +112,9 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   onDetectGps,
   gpsLoading,
   onOpenIbadahTool,
+  onOpenQuranSurah,
 }) => {
+  const { lastRead } = useAuth();
   const dateKey = getLocalDateKey(now);
   const [shuffleSalt, setShuffleSalt] = useState(0);
   const [bundle, setBundle] = useState<DailyInspirationBundle | null>(null);
@@ -99,6 +122,8 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showHomescreenGuide, setShowHomescreenGuide] = useState(false);
   const [sensorHeading, setSensorHeading] = useState<number | null>(null);
+  const [cachedSurahCount, setCachedSurahCount] = useState<number>(0);
+  const [quranPreview, setQuranPreview] = useState(DEFAULT_QURAN_PREVIEW);
   const [widgetStatus, setWidgetStatus] = useState<NativeWidgetStatus>({
     isNativeAndroid: false,
     supported: false,
@@ -112,10 +137,55 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     void getNativeWidgetStatus().then((status) => {
       if (active) setWidgetStatus(status);
     });
+    const refreshCachedCount = () => {
+      void getCachedSurahNumbers().then((list) => {
+        if (active) setCachedSurahCount(list.length);
+      });
+    };
+    refreshCachedCount();
+    window.addEventListener('lh-quran-cached-updated', refreshCachedCount);
+    return () => {
+      active = false;
+      window.removeEventListener('lh-quran-cached-updated', refreshCachedCount);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const surahNumber = lastRead?.surahNumber || 1;
+    const ayahNumber = lastRead?.ayahNumber || 1;
+    const meta = QURAN_SURAHS.find((s) => s.number === surahNumber);
+    const surahName = lastRead?.surahName || meta?.nameLatin || 'Al-Fatihah';
+
+    void getSurahOffline(surahNumber).then((ayahs) => {
+      if (!active) return;
+      const found = ayahs?.find((a) => a.nomorAyat === ayahNumber) || ayahs?.[0];
+      if (found) {
+        setQuranPreview({
+          surahNumber,
+          surahName,
+          ayahNumber: found.nomorAyat || ayahNumber,
+          arabic: found.teksArab,
+          translation: found.teksIndonesia,
+        });
+      } else {
+        setQuranPreview({
+          surahNumber,
+          surahName,
+          ayahNumber,
+          arabic: surahNumber === 1 ? DEFAULT_QURAN_PREVIEW.arabic : '',
+          translation:
+            surahNumber === 1
+              ? DEFAULT_QURAN_PREVIEW.translation
+              : `Lanjutkan tilawah QS. ${surahName} mulai ayat ${ayahNumber}.`,
+        });
+      }
+    });
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [lastRead?.ayahNumber, lastRead?.surahName, lastRead?.surahNumber]);
 
   const handlePinWidget = async (kind: NativeWidgetKind, label: string) => {
     setPinFeedback('');
@@ -242,7 +312,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             Widget Layar Utama
           </h2>
           <p className="text-xs text-emerald-900/65">
-            Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa &amp; Kiblat
+            Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa, Kiblat &amp; Al-Qur&apos;an
           </p>
         </div>
 
@@ -261,7 +331,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           <p className="font-bold text-sm text-emerald-950">
             {widgetStatus.isNativeAndroid
               ? widgetStatus.supported
-                ? 'Pasang 4 Widget Luthfi Hijrah ke Layar Utama HP'
+                ? "Pasang 5 Widget Luthfi Hijrah ke Layar Utama HP"
                 : 'Pembaruan APK Diperlukan untuk Widget Layar Utama'
               : 'Anda Membuka Versi Web / PWA (Bukan APK Android)'}
           </p>
@@ -304,6 +374,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     { kind: 'calendar', label: 'Pasang Widget Kalender' },
                     { kind: 'daily', label: 'Pasang Ayat/Hadits/Doa' },
                     { kind: 'qibla', label: 'Pasang Widget Kiblat' },
+                    { kind: 'quran', label: "Pasang Widget Al-Qur'an" },
                   ] as const
                 ).map((item) => (
                   <button
@@ -331,7 +402,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
         </div>
       )}
 
-      {/* 4 Live Auto-Updating Widgets Grid */}
+      {/* 5 Live Auto-Updating Widgets Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Widget 1: Jadwal Adzan */}
         <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-[#033A2C] p-5 text-white">
@@ -694,6 +765,84 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 </button>
               )}
             </div>
+          </div>
+        </article>
+
+        {/* Widget 5: Al-Qur'an & Terakhir Dibaca */}
+        <article className="flex flex-col justify-between rounded-2xl border border-amber-500/35 bg-[#033A2C] p-5 text-white md:col-span-2">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Widget Al-Qur&apos;an · Terakhir Dibaca</span>
+                </p>
+                <h3 className="mt-1 font-display text-2xl font-bold text-white">
+                  QS. {quranPreview.surahName} · Ayat {quranPreview.ayahNumber}
+                </h3>
+                <p className="mt-0.5 text-xs text-emerald-100/75">
+                  Surah {quranPreview.surahNumber} dari 114 · {cachedSurahCount}/114 Surah tersimpan offline
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handlePinWidget('quran', "Al-Qur'an")}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-300/35 bg-emerald-950/60 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Pin className="h-3.5 w-3.5" />
+                  <span>Pasang</span>
+                </button>
+                {onOpenQuranSurah && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenQuranSurah(quranPreview.surahNumber, quranPreview.ayahNumber)
+                    }
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-emerald-950 hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>Lanjut Baca</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-amber-400/25 bg-[#022C22]/85 px-4 py-3.5 space-y-2">
+              {quranPreview.arabic && (
+                <p
+                  className="font-arabic text-xl sm:text-2xl text-amber-100 text-right leading-[2.4] line-clamp-2"
+                  lang="ar"
+                >
+                  {toQuranicSukun(quranPreview.arabic)}
+                </p>
+              )}
+              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed line-clamp-2">
+                &ldquo;{quranPreview.translation}&rdquo;
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-emerald-100/70 mr-1">
+                Pintasan Surah:
+              </span>
+              {QUICK_SURAH_SHORTCUTS.map((item) => (
+                <button
+                  key={item.number}
+                  type="button"
+                  onClick={() => onOpenQuranSurah?.(item.number, 1)}
+                  className="min-h-[32px] rounded-lg border border-amber-300/25 bg-emerald-950/65 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400 hover:text-emerald-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-emerald-100/65">
+              Tersinkron ke layar utama HP
+            </span>
           </div>
         </article>
       </div>

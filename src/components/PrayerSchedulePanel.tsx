@@ -56,6 +56,7 @@ interface PrayerSchedulePanelProps {
   reminders: ReminderSettings;
   onUpdateReminders: (next: ReminderSettings) => void;
   onOpenIbadahTool?: (tool: 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat') => void;
+  onOpenQuranSurah?: (surahNumber: number, ayahNumber?: number) => void;
 }
 
 const HIDAYAH_DALIL_LIST = [
@@ -145,6 +146,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
   reminders,
   onUpdateReminders,
   onOpenIbadahTool,
+  onOpenQuranSurah,
 }) => {
   const [dalilIdx, setDalilIdx] = useState(0);
 
@@ -210,6 +212,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
         onDetectGps={onDetectGps}
         gpsLoading={gpsLoading}
         onOpenIbadahTool={onOpenIbadahTool}
+        onOpenQuranSurah={onOpenQuranSurah}
       />
     );
   }

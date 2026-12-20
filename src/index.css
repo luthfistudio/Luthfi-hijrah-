@@ -43,8 +43,74 @@
   animation: subtle-spin-slow 24s linear infinite;
 }
 
+@keyframes page-open-next {
+  0% {
+    opacity: 0.35;
+    transform: perspective(1200px) rotateY(-12deg) translateX(28px);
+    transform-origin: left center;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0deg) translateX(0);
+    transform-origin: left center;
+  }
+}
+
+@keyframes page-open-prev {
+  0% {
+    opacity: 0.35;
+    transform: perspective(1200px) rotateY(12deg) translateX(-28px);
+    transform-origin: right center;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0deg) translateX(0);
+    transform-origin: right center;
+  }
+}
+
+.animate-page-open-next {
+  animation: page-open-next 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-page-open-prev {
+  animation: page-open-prev 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ayah-active-highlight {
+  background-color: rgba(254, 243, 199, 0.85);
+  border-radius: 0.5rem;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.45), 0 6px 18px rgba(180, 83, 9, 0.16);
+  text-shadow: 0 1px 10px rgba(217, 119, 6, 0.35);
+  padding: 0.12rem 0.45rem;
+}
+
+html.battery-saver .animate-spin-slow,
+html.battery-saver .animate-pulse,
+html.battery-saver .animate-bounce {
+  animation: none !important;
+}
+
+html.battery-saver [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.battery-saver .shadow-2xl,
+html.battery-saver .shadow-xl,
+html.battery-saver .shadow-lg {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12) !important;
+}
+
+html.battery-saver .animate-page-open-next,
+html.battery-saver .animate-page-open-prev {
+  animation-duration: 0.18s;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-spin-slow {
+  .animate-spin-slow,
+  .animate-page-open-next,
+  .animate-page-open-prev {
     animation: none;
   }
 }

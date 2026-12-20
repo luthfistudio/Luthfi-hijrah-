@@ -193,3 +193,42 @@ export async function seedCoreSurahsOffline(): Promise<number[]> {
   }
   return getCachedSurahNumbers();
 }
+
+let autoCachingInProgress = false;
+export async function backgroundAutoCacheAllSurahs(): Promise<void> {
+  if (autoCachingInProgress) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  autoCachingInProgress = true;
+  try {
+    await seedCoreSurahsOffline();
+    const existing = new Set(await getCachedSurahNumbers());
+    if (existing.size >= 114) return;
+
+    const missing: number[] = [];
+    for (let i = 1; i <= 114; i += 1) {
+      if (!existing.has(i)) missing.push(i);
+    }
+
+    const batchSize = 3;
+    for (let i = 0; i < missing.length; i += batchSize) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+      const batch = missing.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (num) => {
+          const list = await fetchSurahFromNetwork(num);
+          if (list && list.length > 0) {
+            await saveSurahOffline(num, list);
+            existing.add(num);
+          }
+        }),
+      );
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('lh-quran-cached-updated'));
+      }
+    }
+  } catch {
+    // Silent background cache; user can retry anytime in Al-Qur'an tab
+  } finally {
+    autoCachingInProgress = false;
+  }
+}
