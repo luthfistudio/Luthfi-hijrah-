@@ -65,13 +65,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const methodLabel =
-    user.loginMethod === 'google'
-      ? 'Google / Gmail'
-      : user.loginMethod === 'username'
-        ? 'Username & Sandi'
-        : user.loginMethod === 'local'
-          ? 'Perangkat (Offline)'
-          : 'WhatsApp OTP';
+    user.loginMethod === 'username'
+      ? 'Username & Sandi'
+      : user.loginMethod === 'whatsapp'
+        ? 'WhatsApp OTP'
+        : 'Akun Terdaftar';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-emerald-950/65 p-4 backdrop-blur-sm">

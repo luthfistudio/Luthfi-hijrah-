@@ -492,13 +492,43 @@ function clearSessionCookie(req: Request, res: Response): void {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
+const DEFAULT_ALLOWED_CORS_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+]);
+
+function getAllowedCorsOrigins(): Set<string> {
+  const set = new Set<string>(DEFAULT_ALLOWED_CORS_ORIGINS);
+  const envRaw = String(process.env.ALLOWED_ORIGINS || '').trim();
+  if (envRaw) {
+    for (const part of envRaw.split(',')) {
+      const cleaned = part.trim().replace(/\/+$/, '');
+      if (cleaned) set.add(cleaned);
+    }
+  }
+  return set;
+}
+
+function isAllowedCrossOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  return getAllowedCorsOrigins().has(origin.trim().replace(/\/+$/, ''));
+}
+
 function isTrustedCsrfRequest(req: Request): boolean {
   if (req.headers['x-requested-with'] === 'LuthfiHijrahApp') {
+    return true;
+  }
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ') && authHeader.slice(7).trim().length > 10) {
     return true;
   }
   const origin = req.headers.origin;
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   if (origin && host) {
+    if (isAllowedCrossOrigin(origin)) {
+      return true;
+    }
     try {
       const originHost = new URL(origin).host;
       return originHost === String(host);
@@ -514,15 +544,19 @@ function extractVerifiedSession(req: Request): {
   method: 'username' | 'whatsapp';
   sub: string;
 } | null {
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (bearer) {
+    const parsedBearer = verifySessionToken(bearer);
+    if (parsedBearer) return parsedBearer;
+  }
   const cookies = parseCookies(req.headers.cookie);
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   if (cookieToken) {
     const parsed = verifySessionToken(cookieToken);
     if (parsed) return parsed;
   }
-  const authHeader = req.headers.authorization || '';
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  return bearer ? verifySessionToken(bearer) : null;
+  return null;
 }
 
 async function getFirebasePublicCerts(): Promise<Record<string, string>> {
@@ -607,6 +641,22 @@ async function startServer(): Promise<void> {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
+  app.use('/api', (req: Request, res: Response, next) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedCrossOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'luthfi-hijrah' });
   });
@@ -687,7 +737,7 @@ async function startServer(): Promise<void> {
       sub: ownerRecord.username,
     });
     setSessionCookie(req, res, token);
-    res.json({ ok: true, user: sanitizeUsernameUser(ownerRecord) });
+    res.json({ ok: true, token, user: sanitizeUsernameUser(ownerRecord) });
   });
 
   // Username & Password Registration (stored in .data/app_users.json with scrypt hash)
@@ -759,7 +809,7 @@ async function startServer(): Promise<void> {
 
     const token = signSessionToken({ uid: newRecord.uid, method: 'username', sub: newRecord.username });
     setSessionCookie(req, res, token);
-    res.json({ ok: true, user: sanitizeUsernameUser(newRecord) });
+    res.json({ ok: true, token, user: sanitizeUsernameUser(newRecord) });
   });
 
   // Username & Password Login (supports reserved Owner username TOUWENGS)
@@ -823,7 +873,7 @@ async function startServer(): Promise<void> {
           sub: ownerRecord.username,
         });
         setSessionCookie(req, res, token);
-        res.json({ ok: true, user: sanitizeUsernameUser(ownerRecord) });
+        res.json({ ok: true, token, user: sanitizeUsernameUser(ownerRecord) });
         return;
       }
 
@@ -854,7 +904,7 @@ async function startServer(): Promise<void> {
         sub: users[idx].username,
       });
       setSessionCookie(req, res, token);
-      res.json({ ok: true, user: sanitizeUsernameUser(users[idx]) });
+      res.json({ ok: true, token, user: sanitizeUsernameUser(users[idx]) });
       return;
     }
 
@@ -878,7 +928,7 @@ async function startServer(): Promise<void> {
       sub: users[idx].username,
     });
     setSessionCookie(req, res, token);
-    res.json({ ok: true, user: sanitizeUsernameUser(users[idx]) });
+    res.json({ ok: true, token, user: sanitizeUsernameUser(users[idx]) });
   });
 
   // Current Server Cookie Session (Username or WhatsApp)
@@ -1174,7 +1224,7 @@ async function startServer(): Promise<void> {
     writeWhatsAppUsers(users);
     const token = signSessionToken({ uid: record.uid, method: 'whatsapp', sub: record.phone });
     setSessionCookie(req, res, token);
-    res.json({ ok: true, user: record });
+    res.json({ ok: true, token, user: record });
   });
 
   app.get('/api/auth/whatsapp/me', (req: Request, res: Response) => {

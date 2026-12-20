@@ -277,7 +277,7 @@ export default function App() {
       `Tes Waktu Sholat — ${selectedCity.name}`,
       'Memutar beduk, suara pengantar, dan kumandang Adzan Luthfi Hijrah.',
       'luthfi-hijrah-test-adzan',
-      { silent: true },
+      { silent: true, channel: 'adzan' },
     );
     triggerAdzanWithHandlers(activeTrack.url, bedukEnabled);
   };
@@ -359,7 +359,7 @@ export default function App() {
             `Waktu Sholat ${p.key} — ${selectedCity.name}`,
             'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.',
             eventId,
-            { silent: autoAdzanEnabled },
+            { silent: autoAdzanEnabled, channel: 'adzan' },
           );
         }
         if (autoAdzanEnabled) {

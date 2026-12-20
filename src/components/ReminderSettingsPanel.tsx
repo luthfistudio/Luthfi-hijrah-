@@ -1,6 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, BellRing, CheckCircle2, Clock, LocateFixed, Play, Volume2 } from 'lucide-react';
 import { ADZAN_TRACKS, CITIES, type CityOption } from '../data/cities';
+import {
+  getNativeNotificationPermission,
+  isExactAlarmAllowed,
+  isNativeMobileApp,
+  openExactAlarmSettings,
+} from '../lib/nativeAdzanScheduler';
 import {
   dispatchIslamicNotification,
   dispatchRandomHadithNotification,
@@ -41,13 +47,22 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
   onToggleAutoAdzan,
   onPlayAdzanTrack,
 }) => {
+  const isNative = isNativeMobileApp();
   const [perm, setPerm] = useState<NotificationPermission | 'unsupported'>(() => {
+    if (isNative) return 'default';
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   });
+  const [exactAllowed, setExactAllowed] = useState(true);
   const [feedback, setFeedback] = useState('');
   const [setupTab, setSetupTab] = useState<'adzan' | 'city'>('adzan');
   const [cityQuery, setCityQuery] = useState('');
+
+  useEffect(() => {
+    if (!isNative) return;
+    void getNativeNotificationPermission().then((res) => setPerm(res));
+    void isExactAlarmAllowed().then((ok) => setExactAllowed(ok));
+  }, [isNative]);
 
   const filteredCities = useMemo(() => {
     const q = cityQuery.trim().toLowerCase();
@@ -61,28 +76,55 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     const res = await requestBrowserNotificationPermission();
     setPerm(res);
     if (res === 'granted') {
-      await dispatchIslamicNotification(
+      const sent = await dispatchIslamicNotification(
         'Luthfi Hijrah — Pengingat Aktif',
         'Notifikasi Adzan, Tilawah Subuh & Maghrib, Mengaji Harian, serta Doa Pagi & Sore telah aktif.',
       );
-      setFeedback('Izin notifikasi browser aktif dan notifikasi uji telah dikirim.');
+      setFeedback(
+        sent
+          ? isNative
+            ? 'Notifikasi HP aktif dan uji notifikasi bar atas sudah dikirim.'
+            : 'Izin notifikasi browser aktif dan notifikasi uji telah dikirim.'
+          : 'Izin aktif, namun sistem perangkat menahan pop-up notifikasi.',
+      );
     } else if (res === 'denied') {
-      setFeedback('Izin notifikasi ditolak browser. Aktifkan melalui ikon gembok di bilah alamat.');
+      setFeedback(
+        isNative
+          ? 'Izin notifikasi HP ditolak. Buka Pengaturan Aplikasi > Luthfi Hijrah > Notifikasi untuk mengaktifkan.'
+          : 'Izin notifikasi ditolak browser. Aktifkan melalui ikon gembok di bilah alamat.',
+      );
     } else {
-      setFeedback('Browser ini tidak mendukung Web Notification API.');
+      setFeedback('Perangkat ini tidak mendukung API notifikasi.');
     }
   };
 
-  const handleTestItem = async (title: string, body: string, silent = false) => {
+  const handleRequestExactAlarm = async () => {
+    const ok = await openExactAlarmSettings();
+    setExactAllowed(ok);
+    setFeedback(
+      ok
+        ? 'Izin Alarm & Pengingat tepat waktu aktif agar Adzan berbunyi tepat detik.'
+        : 'Aktifkan opsi "Izinkan pengaturan alarm dan pengingat" di halaman pengaturan HP Anda.',
+    );
+  };
+
+  const handleTestItem = async (
+    title: string,
+    body: string,
+    silent = false,
+    channel: 'adzan' | 'reminder' = 'reminder',
+  ) => {
     if (perm !== 'granted') {
       const res = await requestBrowserNotificationPermission();
       setPerm(res);
     }
-    const sent = await dispatchIslamicNotification(title, body, undefined, { silent });
+    const sent = await dispatchIslamicNotification(title, body, undefined, { silent, channel });
     setFeedback(
       sent
-        ? `Notifikasi uji "${title}" berhasil dikirim.`
-        : 'Suara pengingat diputar (aktifkan izin notifikasi browser untuk pop-up sistem).',
+        ? `Notifikasi bar atas "${title}" berhasil dikirim.`
+        : isNative
+          ? 'Suara pengingat diputar (pastikan izin Notifikasi HP aktif di Pengaturan Aplikasi).'
+          : 'Suara pengingat diputar (aktifkan izin notifikasi browser untuk pop-up sistem).',
     );
   };
 
@@ -94,8 +136,8 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     const { sent, title, body } = await dispatchRandomHadithNotification(slot);
     setFeedback(
       sent
-        ? `Terkirim: ${title} — ${body}`
-        : `Contoh Hadits ${slot}: ${title} — ${body} (aktifkan izin notifikasi browser untuk pop-up sistem).`,
+        ? `Terkirim ke bar atas: ${title} — ${body}`
+        : `Contoh Hadits ${slot}: ${title} — ${body} (aktifkan izin notifikasi HP/browser untuk pop-up sistem).`,
     );
   };
 
@@ -156,17 +198,43 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleEnableNotifications()}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-semibold text-emerald-950 hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <BellRing className="h-4 w-4" />
-          <span>
-            {perm === 'granted' ? 'Notifikasi Browser Aktif' : 'Aktifkan Notifikasi Browser'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isNative && !exactAllowed && (
+            <button
+              type="button"
+              onClick={() => void handleRequestExactAlarm()}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-300/60 bg-[#02382A] px-4 py-2.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Clock className="h-4 w-4 text-amber-300" />
+              <span>Izinkan Alarm Tepat</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleEnableNotifications()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-semibold text-emerald-950 hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <BellRing className="h-4 w-4" />
+            <span>
+              {perm === 'granted'
+                ? isNative
+                  ? 'Notifikasi HP Aktif'
+                  : 'Notifikasi Browser Aktif'
+                : isNative
+                  ? 'Aktifkan Notifikasi HP'
+                  : 'Aktifkan Notifikasi Browser'}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {isNative && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-50/70 px-4 py-3 text-xs text-emerald-950 leading-relaxed">
+          Tips Android: jika banner notifikasi tidak muncul di atas layar (misalnya pada HP vivo /
+          Funtouch OS), buka <strong>Pengaturan &gt; Aplikasi &gt; Luthfi Hijrah &gt; Notifikasi</strong>{' '}
+          lalu aktifkan <strong>Tampilkan Spanduk / Pop-up</strong> dan matikan pembatasan baterai.
+        </div>
+      )}
 
       {feedback && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
@@ -366,11 +434,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               type="button"
               onClick={() => {
                 onTestFullAdzan();
-                void handleTestItem(
-                  'Waktu Sholat Telah Tiba — Luthfi Hijrah',
-                  'Memutar beduk, suara pengantar, dan kumandang adzan.',
-                  true,
-                );
+                setFeedback('Notice bar atas dan suara Adzan uji telah dijalankan.');
               }}
               className="min-h-[40px] rounded-lg bg-[#044E3B] px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer"
             >

@@ -3,6 +3,7 @@ import { collection, getDocs, limit, orderBy, query, Timestamp } from 'firebase/
 import { CheckCircle2, Download, ExternalLink, RefreshCw, Search, ShieldCheck, Smartphone, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { type ApkReleaseInfo, triggerDirectApkDownload, usePWAInstall } from '../hooks/usePWAInstall';
+import { buildApiUrl, buildAuthHeaders } from '../lib/apiClient';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 interface UnifiedUserRow {
@@ -90,12 +91,12 @@ export const OwnerPanel: React.FC = () => {
 
     // 2. Fetch Username & WhatsApp users from verified owner endpoint (cookie or Bearer ID token)
     try {
-      const headers: Record<string, string> = {};
+      const headers = buildAuthHeaders();
       if (firebaseUser) {
         const idToken = await firebaseUser.getIdToken();
         headers.Authorization = `Bearer ${idToken}`;
       }
-      const resp = await fetch('/api/owner/whatsapp-users', {
+      const resp = await fetch(buildApiUrl('/api/owner/whatsapp-users'), {
         credentials: 'include',
         headers,
       });
@@ -148,11 +149,11 @@ export const OwnerPanel: React.FC = () => {
   const fetchApkConfig = useCallback(async () => {
     if (!isOwner) return;
     try {
-      const headers: Record<string, string> = {};
+      const headers = buildAuthHeaders();
       if (firebaseUser) {
         headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
       }
-      const resp = await fetch('/api/owner/apk-config', {
+      const resp = await fetch(buildApiUrl('/api/owner/apk-config'), {
         credentials: 'include',
         headers,
       });
@@ -179,14 +180,13 @@ export const OwnerPanel: React.FC = () => {
     setApkMsg('');
     setApkErr('');
     try {
-      const headers: Record<string, string> = {
+      const headers = buildAuthHeaders({
         'Content-Type': 'application/json',
-        'X-Requested-With': 'LuthfiHijrahApp',
-      };
+      });
       if (firebaseUser) {
         headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
       }
-      const resp = await fetch('/api/owner/apk-config', {
+      const resp = await fetch(buildApiUrl('/api/owner/apk-config'), {
         method: 'PUT',
         credentials: 'include',
         headers,

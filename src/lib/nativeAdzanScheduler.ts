@@ -7,14 +7,40 @@ import {
   type ReminderSettings,
 } from './notifications';
 
-const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v1';
-const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v1';
+export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v2';
+export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v2';
+
+const SCHEDULED_ID_MIN = 1001;
+const SCHEDULED_ID_MAX = 8999;
+let immediateNoticeSeq = 9001;
+let channelsReady = false;
+
+export interface NativeScheduleSyncResult {
+  scheduledCount: number;
+  permissionGranted: boolean;
+  exactAlarmGranted: boolean;
+  error?: string;
+}
 
 export function isNativeMobileApp(): boolean {
   try {
     return Capacitor.isNativePlatform();
   } catch {
     return false;
+  }
+}
+
+export async function getNativeNotificationPermission(): Promise<
+  'granted' | 'denied' | 'default' | 'unsupported'
+> {
+  if (!isNativeMobileApp()) return 'unsupported';
+  try {
+    const status = await LocalNotifications.checkPermissions();
+    if (status.display === 'granted') return 'granted';
+    if (status.display === 'denied') return 'denied';
+    return 'default';
+  } catch {
+    return 'unsupported';
   }
 }
 
@@ -30,28 +56,100 @@ export async function ensureNativeNotificationPermission(): Promise<boolean> {
   }
 }
 
+export async function openExactAlarmSettings(): Promise<boolean> {
+  if (!isNativeMobileApp() || Capacitor.getPlatform() !== 'android') return false;
+  try {
+    const res = await LocalNotifications.changeExactNotificationSetting();
+    return res.exact_alarm === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+export async function isExactAlarmAllowed(): Promise<boolean> {
+  if (!isNativeMobileApp() || Capacitor.getPlatform() !== 'android') return true;
+  try {
+    const res = await LocalNotifications.checkExactNotificationSetting();
+    return res.exact_alarm === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 async function ensureChannelsCreated(): Promise<void> {
   if (Capacitor.getPlatform() !== 'android') return;
+  if (channelsReady) return;
   try {
     await LocalNotifications.createChannel({
       id: ADZAN_CHANNEL_ID,
       name: 'Alarm Adzan & Beduk 5 Waktu',
-      description: 'Pengingat waktu sholat otomatis beserta suara adzan saat aplikasi tertutup.',
+      description: 'Notifikasi dan suara adzan otomatis saat waktu sholat tiba.',
       importance: 5,
       visibility: 1,
       sound: 'adzan_alarm.mp3',
       vibration: true,
+      lights: true,
+      lightColor: '#F59E0B',
     });
     await LocalNotifications.createChannel({
       id: REMINDER_CHANNEL_ID,
-      name: 'Pengingat Tilawah, Mengaji, Hadits & Doa',
-      description: 'Notifikasi harian baca Al-Quran, hadits acak pagi & malam, mengaji, dan doa.',
+      name: 'Pengingat Ibadah, Hadits & Doa',
+      description: 'Notifikasi bar atas untuk Adzan, Tilawah Al-Quran, Mengaji, Doa, dan Hadits.',
       importance: 4,
       visibility: 1,
       vibration: true,
+      lights: true,
+      lightColor: '#F59E0B',
     });
+    channelsReady = true;
   } catch {
-    // ignore channel errors on non-Android or older platforms
+    // will retry on next notification call
+  }
+}
+
+function nextImmediateId(): number {
+  const id = immediateNoticeSeq;
+  immediateNoticeSeq = immediateNoticeSeq >= 9990 ? 9001 : immediateNoticeSeq + 1;
+  return id;
+}
+
+export async function sendImmediateNativeNotification(
+  title: string,
+  body: string,
+  options?: { channel?: 'adzan' | 'reminder'; silent?: boolean },
+): Promise<boolean> {
+  if (!isNativeMobileApp()) return false;
+  try {
+    const granted = await ensureNativeNotificationPermission();
+    if (!granted) return false;
+
+    await ensureChannelsCreated();
+
+    const useAdzanSound = options?.channel === 'adzan' && !options?.silent;
+    const channelId = useAdzanSound ? ADZAN_CHANNEL_ID : REMINDER_CHANNEL_ID;
+    const cleanBody = body.replace(/\s+/g, ' ').trim();
+
+    const payload: LocalNotificationSchema = {
+      id: nextImmediateId(),
+      title: title.slice(0, 120),
+      body: cleanBody.slice(0, 240),
+      largeBody: cleanBody.slice(0, 500),
+      channelId,
+      smallIcon: 'ic_stat_adzan',
+      iconColor: '#044E3B',
+      ...(useAdzanSound ? { sound: 'adzan_alarm.mp3' } : {}),
+      schedule: { at: new Date(Date.now() + 400), allowWhileIdle: true },
+      foreground: true,
+      isExactNotification: false,
+      isExactMandatory: false,
+      autoCancel: true,
+    };
+
+    await LocalNotifications.schedule({ notifications: [payload] });
+    return true;
+  } catch (err) {
+    console.warn('Gagal mengirim notifikasi Android:', err);
+    return false;
   }
 }
 
@@ -62,29 +160,53 @@ function buildDailyDate(base: Date, hhmm: string): Date {
   return d;
 }
 
+async function cancelPreviousScheduledAlarms(): Promise<void> {
+  try {
+    const pending = await LocalNotifications.getPending();
+    const toCancel = (pending.notifications || [])
+      .filter((n) => n.id >= SCHEDULED_ID_MIN && n.id <= SCHEDULED_ID_MAX)
+      .map((n) => ({ id: n.id }));
+    if (toCancel.length > 0) {
+      await LocalNotifications.cancel({ notifications: toCancel });
+    }
+  } catch {
+    // ignore cancel errors on first run
+  }
+}
+
 export async function syncNativeAdzanSchedule(
   city: CityOption,
   reminders: ReminderSettings,
   autoAdzanActive: boolean,
-): Promise<void> {
-  if (!isNativeMobileApp()) return;
+): Promise<NativeScheduleSyncResult> {
+  if (!isNativeMobileApp()) {
+    return { scheduledCount: 0, permissionGranted: false, exactAlarmGranted: false };
+  }
 
   try {
     const granted = await ensureNativeNotificationPermission();
-    if (!granted) return;
+    if (!granted) {
+      return {
+        scheduledCount: 0,
+        permissionGranted: false,
+        exactAlarmGranted: false,
+        error: 'Izin notifikasi Android belum diberikan.',
+      };
+    }
 
     await ensureChannelsCreated();
-    await LocalNotifications.cancelAll();
+    await cancelPreviousScheduledAlarms();
 
+    const exactAlarmGranted = await isExactAlarmAllowed();
     const nowMs = Date.now();
     const notifications: LocalNotificationSchema[] = [];
-    let nextId = 1001;
+    let nextId = SCHEDULED_ID_MIN;
 
     const coords = new Coordinates(city.lat, city.lng);
     const params = CalculationMethod.Singapore();
     params.madhab = Madhab.Shafi;
 
-    // Schedule today & next 2 days of prayer times + random morning/night Hadith so alarms persist offline/closed
+    // Schedule today & next 2 days of prayer times + daily reminders + morning/night Hadith
     for (let dayOffset = 0; dayOffset < 3; dayOffset += 1) {
       const targetDay = new Date(nowMs + dayOffset * 86400000);
       const times = new PrayerTimes(coords, targetDay, params);
@@ -99,14 +221,20 @@ export async function syncNativeAdzanSchedule(
         ];
         for (const p of prayerList) {
           if (p.at.getTime() > nowMs + 5000) {
+            const adzanBody = `Saatnya menunaikan sholat ${p.label} untuk wilayah ${city.name}.`;
             notifications.push({
               id: nextId++,
               title: `Waktu Sholat ${p.label} — ${city.name}`,
-              body: 'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.',
+              body: adzanBody,
+              largeBody: `${adzanBody} Ketuk untuk membuka jadwal sholat Luthfi Hijrah.`,
               channelId: ADZAN_CHANNEL_ID,
+              smallIcon: 'ic_stat_adzan',
+              iconColor: '#044E3B',
               sound: 'adzan_alarm.mp3',
               schedule: { at: p.at, allowWhileIdle: true },
-              isExactNotification: true,
+              foreground: true,
+              isExactNotification: exactAlarmGranted,
+              isExactMandatory: false,
               autoCancel: true,
             });
           }
@@ -177,9 +305,14 @@ export async function syncNativeAdzanSchedule(
             id: nextId++,
             title: item.title,
             body: item.body,
+            largeBody: item.body,
             channelId: REMINDER_CHANNEL_ID,
+            smallIcon: 'ic_stat_adzan',
+            iconColor: '#044E3B',
             schedule: { at, allowWhileIdle: true },
-            isExactNotification: true,
+            foreground: true,
+            isExactNotification: exactAlarmGranted,
+            isExactMandatory: false,
             autoCancel: true,
           });
         }
@@ -187,9 +320,37 @@ export async function syncNativeAdzanSchedule(
     }
 
     if (notifications.length > 0) {
-      await LocalNotifications.schedule({ notifications });
+      try {
+        await LocalNotifications.schedule({ notifications });
+      } catch {
+        // Retry without exact alarm flag if Android 12–16 restricts exact scheduling
+        const fallback = notifications.map((n) => ({
+          ...n,
+          isExactNotification: false,
+          isExactMandatory: false,
+        }));
+        await LocalNotifications.schedule({ notifications: fallback });
+        return {
+          scheduledCount: fallback.length,
+          permissionGranted: true,
+          exactAlarmGranted: false,
+        };
+      }
     }
-  } catch {
-    // ignore native scheduling errors when permissions are declined
+
+    return {
+      scheduledCount: notifications.length,
+      permissionGranted: true,
+      exactAlarmGranted,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal menjadwalkan notifikasi Android.';
+    console.warn('syncNativeAdzanSchedule error:', message);
+    return {
+      scheduledCount: 0,
+      permissionGranted: false,
+      exactAlarmGranted: false,
+      error: message,
+    };
   }
 }

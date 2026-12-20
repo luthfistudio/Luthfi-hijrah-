@@ -1,4 +1,9 @@
 import { playSoftReminderChime } from './audioEngine';
+import {
+  ensureNativeNotificationPermission,
+  isNativeMobileApp,
+  sendImmediateNativeNotification,
+} from './nativeAdzanScheduler';
 
 export interface ReminderSettings {
   adzanAlert: boolean;
@@ -210,6 +215,10 @@ export async function dispatchRandomHadithNotification(
 export async function requestBrowserNotificationPermission(): Promise<
   NotificationPermission | 'unsupported'
 > {
+  if (isNativeMobileApp()) {
+    const ok = await ensureNativeNotificationPermission();
+    return ok ? 'granted' : 'denied';
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -228,10 +237,18 @@ export async function dispatchIslamicNotification(
   title: string,
   body: string,
   tag?: string,
-  options?: { silent?: boolean },
+  options?: { silent?: boolean; channel?: 'adzan' | 'reminder' },
 ): Promise<boolean> {
   if (!options?.silent) {
     playSoftReminderChime();
+  }
+
+  // Inside native Android APK (where Web Service Worker is stripped), post a real Android status-bar/heads-up notification
+  if (isNativeMobileApp()) {
+    return sendImmediateNativeNotification(title, body, {
+      channel: options?.channel || 'reminder',
+      silent: options?.silent,
+    });
   }
 
   if (typeof window === 'undefined' || !('Notification' in window)) {

@@ -43,6 +43,8 @@ jobs:
             gradle-${{ runner.os }}-
 
       - name: Install dependencies & build web bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || '' }}
         run: |
           npm install --legacy-peer-deps
           npm run build
@@ -61,6 +63,8 @@ jobs:
             const perms = [
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.SCHEDULE_EXACT_ALARM",
+              "android.permission.VIBRATE",
+              "android.permission.WAKE_LOCK",
               "android.permission.ACCESS_FINE_LOCATION",
               "android.permission.ACCESS_COARSE_LOCATION",
               "android.permission.RECEIVE_BOOT_COMPLETED"
@@ -79,6 +83,7 @@ jobs:
           echo "=== Verifying Android web assets ==="
           test -s android/app/src/main/assets/public/index.html
           test -s android/app/src/main/res/raw/adzan_alarm.mp3
+          test -s android/app/src/main/res/drawable/ic_stat_adzan.png
           test -s android/app/proguard-rules.pro
           ls android/app/src/main/assets/public/assets/index-*.js >/dev/null
           ls -la android/app/src/main/res/drawable-nodpi/widget_preview_*.png
