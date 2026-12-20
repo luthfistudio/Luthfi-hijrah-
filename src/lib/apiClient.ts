@@ -23,6 +23,15 @@ export function isApiConfiguredForCurrentPlatform(): boolean {
   return Boolean(getApiBaseUrl());
 }
 
+/**
+ * When running inside the standalone Android APK without a separate public Express
+ * backend URL (`VITE_API_BASE_URL`), authenticate directly against Firebase Auth
+ * and sync user data with Cloud Firestore over HTTPS.
+ */
+export function shouldUseFirebaseDirectAuth(): boolean {
+  return isNativeMobileApp() && !isApiConfiguredForCurrentPlatform();
+}
+
 export function buildApiUrl(path: string): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   if (!isNativeMobileApp()) {

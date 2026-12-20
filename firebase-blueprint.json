@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Registered Google/Gmail user account profile synced with Luthfi Hijrah",
+      "description": "Registered user account profile synced with Luthfi Hijrah",
       "type": "object",
       "properties": {
         "uid": {
@@ -37,7 +37,7 @@
         },
         "loginMethod": {
           "type": "string",
-          "enum": ["google", "whatsapp"]
+          "enum": ["google", "whatsapp", "username"]
         },
         "lastReadSurah": {
           "type": "number"

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  AlertCircle,
   ArrowRight,
   BookOpen,
   Compass,
@@ -16,9 +15,8 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   buildApiUrl,
   buildAuthHeaders,
-  isApiConfiguredForCurrentPlatform,
   parseApiJson,
-  SERVER_NOT_CONFIGURED_MSG,
+  shouldUseFirebaseDirectAuth,
 } from '../lib/apiClient';
 import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -28,10 +26,12 @@ export const AuthGate: React.FC = () => {
     loginWithUsername,
     claimOwnerUsername,
     registerWithUsername,
+    loginWithWhatsAppPassword,
+    registerWithWhatsAppPassword,
     setWhatsAppSession,
   } = useAuth();
   const isNative = isNativeMobileApp();
-  const apiReady = isApiConfiguredForCurrentPlatform();
+  const useFirebaseDirect = shouldUseFirebaseDirectAuth();
   const { isInstalled, resetDownloadAvailability } = usePWAInstall();
 
   const [tab, setTab] = useState<'username' | 'whatsapp'>('username');
@@ -44,6 +44,7 @@ export const AuthGate: React.FC = () => {
   const [waMode, setWaMode] = useState<'login' | 'register'>('register');
   const [waFullName, setWaFullName] = useState('');
   const [waPhone, setWaPhone] = useState('');
+  const [waPassword, setWaPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSentInfo, setOtpSentInfo] = useState<{
     normalizedPhone: string;
@@ -55,7 +56,7 @@ export const AuthGate: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
 
   const checkOwnerStatusIfMatched = async (rawValue: string) => {
-    if (!apiReady || rawValue.trim().toLowerCase() !== 'touwengs') {
+    if (useFirebaseDirect || rawValue.trim().toLowerCase() !== 'touwengs') {
       setOwnerNeedsClaim(false);
       return;
     }
@@ -82,7 +83,7 @@ export const AuthGate: React.FC = () => {
       const normalized = username.trim().toLowerCase();
       if (usernameMode === 'register') {
         await registerWithUsername(normalized, displayName, password);
-      } else if (normalized === 'touwengs' && ownerNeedsClaim) {
+      } else if (!useFirebaseDirect && normalized === 'touwengs' && ownerNeedsClaim) {
         await claimOwnerUsername(password, displayName || 'Owner Luthfi Hijrah');
       } else {
         await loginWithUsername(normalized, password);
@@ -96,9 +97,30 @@ export const AuthGate: React.FC = () => {
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : 'Tidak dapat terhubung ke server akun. Periksa koneksi internet Anda.',
+            : 'Tidak dapat terhubung ke layanan akun online. Periksa koneksi internet Anda.',
         );
       }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleWhatsAppDirectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      if (waMode === 'register') {
+        await registerWithWhatsAppPassword(waPhone, waFullName, waPassword);
+      } else {
+        await loginWithWhatsAppPassword(waPhone, waPassword);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal masuk dengan nomor WhatsApp. Periksa koneksi internet Anda.',
+      );
     } finally {
       setLoading(false);
     }
@@ -256,13 +278,6 @@ export const AuthGate: React.FC = () => {
             </div>
 
             <div className="p-6 space-y-5">
-              {isNative && !apiReady && (
-                <div className="rounded-xl border border-amber-400/60 bg-amber-50 px-3.5 py-3 text-xs text-amber-950 flex items-start gap-2.5 leading-relaxed">
-                  <AlertCircle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-                  <span>{SERVER_NOT_CONFIGURED_MSG}</span>
-                </div>
-              )}
-
               {/* 2 Login Method Tabs: Username & WhatsApp */}
               <div className="grid grid-cols-2 gap-1 rounded-xl bg-emerald-950/5 p-1">
                 {(
@@ -428,7 +443,7 @@ export const AuthGate: React.FC = () => {
                 </div>
               )}
 
-              {/* TAB 2: WHATSAPP OTP */}
+              {/* TAB 2: WHATSAPP (Direct Firebase Auth in standalone APK, OTP via Express when server available) */}
               {tab === 'whatsapp' && (
                 <div className="space-y-4">
                   <div className="flex items-center gap-4 border-b border-emerald-900/10 pb-2 text-xs font-semibold">
@@ -464,7 +479,67 @@ export const AuthGate: React.FC = () => {
                     </button>
                   </div>
 
-                  {!otpSentInfo ? (
+                  {useFirebaseDirect ? (
+                    <form onSubmit={handleWhatsAppDirectSubmit} className="space-y-3.5">
+                      {waMode === 'register' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-emerald-950 mb-1">
+                            Nama Lengkap
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={waFullName}
+                            onChange={(e) => setWaFullName(e.target.value)}
+                            placeholder="Contoh: Ahmad Luthfi"
+                            className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-semibold text-emerald-950 mb-1">
+                          Nomor WhatsApp
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={waPhone}
+                          onChange={(e) => setWaPhone(e.target.value)}
+                          placeholder="081234567890"
+                          className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-emerald-950 mb-1">
+                          Kata Sandi
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete={waMode === 'register' ? 'new-password' : 'current-password'}
+                          value={waPassword}
+                          onChange={(e) => setWaPassword(e.target.value)}
+                          placeholder="Minimal 6 karakter"
+                          className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-3 text-sm font-semibold text-emerald-950 hover:bg-amber-400 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <span>
+                          {loading
+                            ? 'Memproses...'
+                            : waMode === 'register'
+                              ? 'Daftar & Masuk WhatsApp'
+                              : 'Masuk dengan WhatsApp'}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </form>
+                  ) : !otpSentInfo ? (
                     <form onSubmit={handleRequestOtp} className="space-y-3.5">
                       {waMode === 'register' && (
                         <div>

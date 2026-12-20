@@ -26,14 +26,24 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isOwner(userId) {
-      return isVerified() && request.auth.uid == userId;
+    function isAccountOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isAdmin() {
       return isVerified() && (
         request.auth.token.email == 'ahmadlthfi10@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isAllowedUsername(data) {
+      return !('username' in data) || (
+        data.username is string &&
+        data.username.size() >= 3 &&
+        data.username.size() <= 32 &&
+        data.username.matches('^[a-z0-9_]+$') &&
+        (data.username != 'touwengs' || isAdmin() || request.auth.token.email == 'touwengs@akun.luthfihijrah.app')
       );
     }
 
@@ -49,10 +59,10 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.email == request.auth.token.email &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-        (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9_]+$') && (data.username != 'touwengs' || isAdmin()))) &&
+        isAllowedUsername(data) &&
         (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
         (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 32)) &&
-        data.loginMethod in ['google', 'whatsapp'] &&
+        data.loginMethod in ['google', 'whatsapp', 'username'] &&
         (!('lastReadSurah' in data) || (data.lastReadSurah is number && data.lastReadSurah >= 1 && data.lastReadSurah <= 114)) &&
         (!('lastReadAyah' in data) || (data.lastReadAyah is number && data.lastReadAyah >= 1 && data.lastReadAyah <= 286)) &&
         (!('lastReadSurahName' in data) || (data.lastReadSurahName is string && data.lastReadSurahName.size() <= 80)) &&
@@ -75,14 +85,14 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin() || (isVerified() && resource.data.uid == request.auth.uid);
-      allow create: if isValidId(userId) && isOwner(userId) &&
+      allow get: if isValidId(userId) && (isAccountOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isAccountOwner(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         incoming().lastLoginAt == request.time;
-      allow update: if isValidId(userId) && isOwner(userId) &&
+      allow update: if isValidId(userId) && isAccountOwner(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().uid == existing().uid &&
@@ -91,18 +101,19 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'photoURL', 'whatsappNumber', 'lastLoginAt', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['lastReadSurah', 'lastReadAyah', 'lastReadSurahName', 'city', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['whatsappNumber', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt'])
         );
       allow delete: if false;
 
       match /preferences/{prefId} {
-        allow get: if isValidId(userId) && isValidId(prefId) && prefId == 'favorites' && isOwner(userId);
-        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
-        allow create: if isValidId(userId) && isValidId(prefId) && prefId == 'favorites' && isOwner(userId) &&
+        allow get: if isValidId(userId) && isValidId(prefId) && prefId == 'favorites' && isAccountOwner(userId);
+        allow list: if isAccountOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(prefId) && prefId == 'favorites' && isAccountOwner(userId) &&
           isValidUserFavorites(incoming()) &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/users/$(userId));
-        allow update: if isValidId(userId) && isValidId(prefId) && prefId == 'favorites' && isOwner(userId) &&
+        allow update: if isValidId(userId) && isValidId(prefId) && prefId == 'favorites' && isAccountOwner(userId) &&
           isValidUserFavorites(incoming()) &&
           incoming().uid == existing().uid &&
           incoming().updatedAt == request.time &&

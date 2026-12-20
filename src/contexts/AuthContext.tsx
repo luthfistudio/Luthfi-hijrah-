@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   buildApiUrl,
@@ -7,12 +14,11 @@ import {
   isApiConfiguredForCurrentPlatform,
   parseApiJson,
   setSessionToken,
+  shouldUseFirebaseDirectAuth,
 } from '../lib/apiClient';
 import {
   auth,
   db,
-  handleFirestoreError,
-  OperationType,
   OWNER_EMAIL,
 } from '../lib/firebase';
 import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
@@ -51,6 +57,8 @@ interface AuthContextValue {
   loginWithUsername: (username: string, password: string) => Promise<void>;
   claimOwnerUsername: (password: string, displayName?: string) => Promise<void>;
   registerWithUsername: (username: string, displayName: string, password: string) => Promise<void>;
+  loginWithWhatsAppPassword: (phone: string, password: string) => Promise<void>;
+  registerWithWhatsAppPassword: (phone: string, fullName: string, password: string) => Promise<void>;
   setWhatsAppSession: (user: AppUser, token?: string) => void;
   updateUsernameProfile: (username: string, displayName?: string) => Promise<void>;
   updateWhatsAppNumber: (phone: string) => Promise<void>;
@@ -66,6 +74,7 @@ const OFFLINE_PROFILE_KEY = 'luthfi_hijrah_offline_profile';
 const LAST_READ_KEY = 'luthfi_hijrah_last_read';
 const FAV_HADITH_KEY = 'luthfi_hijrah_fav_hadith';
 const FAV_DOA_KEY = 'luthfi_hijrah_fav_doa';
+const SYNTHETIC_EMAIL_DOMAIN = 'akun.luthfihijrah.app';
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -81,7 +90,6 @@ function readCachedSignedInProfile(): AppUser | null {
   if (!raw || typeof raw.uid !== 'string' || typeof raw.displayName !== 'string') {
     return null;
   }
-  // Drop legacy guest-offline entries so users must authenticate online at least once
   if (raw.loginMethod !== 'username' && raw.loginMethod !== 'whatsapp' && raw.loginMethod !== 'google') {
     localStorage.removeItem(OFFLINE_PROFILE_KEY);
     return null;
@@ -128,6 +136,74 @@ function saveOfflineProfile(profile: AppUser | null): void {
   } catch {
     // ignore storage errors
   }
+}
+
+function normalizeUsernameInput(input: string): string | null {
+  const cleaned = input.trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,32}$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+function normalizePhoneInput(input: string): string | null {
+  const digits = input.replace(/[^\d+]/g, '');
+  if (!digits) return null;
+  let cleaned = digits;
+  if (cleaned.startsWith('0')) {
+    cleaned = '+62' + cleaned.slice(1);
+  } else if (cleaned.startsWith('62')) {
+    cleaned = '+' + cleaned;
+  } else if (!cleaned.startsWith('+')) {
+    cleaned = '+62' + cleaned;
+  }
+  const justNums = cleaned.replace(/\D/g, '');
+  if (justNums.length < 9 || justNums.length > 15) return null;
+  return '+' + justNums;
+}
+
+function usernameToEmail(username: string): string {
+  return `${username}@${SYNTHETIC_EMAIL_DOMAIN}`;
+}
+
+function phoneToEmail(normalizedPhone: string): string {
+  const digits = normalizedPhone.replace(/\D/g, '');
+  return `wa_${digits}@${SYNTHETIC_EMAIL_DOMAIN}`;
+}
+
+function deriveSafeUsernameFromPhone(normalizedPhone: string): string {
+  const digits = normalizedPhone.replace(/\D/g, '').slice(-10);
+  return `wa_${digits}`.slice(0, 32);
+}
+
+function mapFirebaseAuthError(err: unknown, mode: 'login' | 'register'): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Aktifkan dulu metode "Email/Password" di Firebase Console (Authentication → Sign-in method → Email/Password → Enable). Setelah aktif, APK ini langsung bisa Daftar & Masuk tanpa install ulang.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Akun ini sudah terdaftar. Silakan pindah ke tab Masuk.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return mode === 'login'
+      ? 'Username / nomor WhatsApp atau kata sandi belum cocok. Jika ini pertama kali masuk di APK, pilih tab Daftar Akun Baru.'
+      : 'Tidak dapat membuat akun dengan data tersebut.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Kata sandi minimal 6 karakter.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Koneksi internet bermasalah. Pastikan HP terhubung internet saat masuk atau mendaftar pertama kali.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Format username atau nomor WhatsApp tidak valid.';
+  }
+  return err instanceof Error ? err.message : 'Gagal menghubungi layanan akun online.';
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -203,27 +279,140 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [],
   );
 
-  const hydrateExistingGoogleSession = useCallback(async (fbUser: FirebaseUser) => {
+  const hydrateFromFirestore = useCallback(async (fbUser: FirebaseUser, defaults?: Partial<AppUser>) => {
+    const email = fbUser.email || '';
+    const inferredMethod: 'google' | 'whatsapp' | 'username' = defaults?.loginMethod
+      ? defaults.loginMethod
+      : email.startsWith('wa_') && email.endsWith(`@${SYNTHETIC_EMAIL_DOMAIN}`)
+        ? 'whatsapp'
+        : email.endsWith(`@${SYNTHETIC_EMAIL_DOMAIN}`)
+          ? 'username'
+          : 'google';
+
     const userRef = doc(db, 'users', fbUser.uid);
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) return;
-    const data = snap.data();
-    const nextUser: AppUser = {
-      uid: fbUser.uid,
-      username: typeof data.username === 'string' ? data.username : undefined,
-      displayName: String(data.displayName || fbUser.displayName || 'Sahabat Hijrah').slice(0, 120),
-      email: fbUser.email || undefined,
-      emailVerified: fbUser.emailVerified,
-      photoURL: fbUser.photoURL || undefined,
-      whatsappNumber: typeof data.whatsappNumber === 'string' ? data.whatsappNumber : undefined,
-      loginMethod: 'google',
-      city: typeof data.city === 'string' ? data.city : undefined,
-      lastReadSurah: typeof data.lastReadSurah === 'number' ? data.lastReadSurah : undefined,
-      lastReadAyah: typeof data.lastReadAyah === 'number' ? data.lastReadAyah : undefined,
-      lastReadSurahName: typeof data.lastReadSurahName === 'string' ? data.lastReadSurahName : undefined,
-    };
-    setUser(nextUser);
-    saveOfflineProfile(nextUser);
+    let snapData: Record<string, unknown> | null = null;
+    try {
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        snapData = snap.data() as Record<string, unknown>;
+      }
+    } catch {
+      // Offline fallback: hydrate using Firebase Auth profile & defaults below
+    }
+
+    if (snapData) {
+      const nextUser: AppUser = {
+        uid: fbUser.uid,
+        username:
+          typeof snapData.username === 'string' ? snapData.username : defaults?.username,
+        displayName: String(
+          snapData.displayName || defaults?.displayName || fbUser.displayName || 'Sahabat Hijrah',
+        ).slice(0, 120),
+        email: email || undefined,
+        emailVerified: fbUser.emailVerified,
+        photoURL: fbUser.photoURL || undefined,
+        whatsappNumber:
+          typeof snapData.whatsappNumber === 'string'
+            ? snapData.whatsappNumber
+            : defaults?.whatsappNumber,
+        loginMethod:
+          snapData.loginMethod === 'google' ||
+          snapData.loginMethod === 'whatsapp' ||
+          snapData.loginMethod === 'username'
+            ? snapData.loginMethod
+            : inferredMethod,
+        isOwner: false,
+        city: typeof snapData.city === 'string' ? snapData.city : undefined,
+        lastReadSurah:
+          typeof snapData.lastReadSurah === 'number' ? snapData.lastReadSurah : undefined,
+        lastReadAyah:
+          typeof snapData.lastReadAyah === 'number' ? snapData.lastReadAyah : undefined,
+        lastReadSurahName:
+          typeof snapData.lastReadSurahName === 'string' ? snapData.lastReadSurahName : undefined,
+      };
+      setUser(nextUser);
+      saveOfflineProfile(nextUser);
+
+      if (nextUser.lastReadSurah && nextUser.lastReadAyah) {
+        const progress: LastReadProgress = {
+          surahNumber: nextUser.lastReadSurah,
+          ayahNumber: nextUser.lastReadAyah,
+          surahName: nextUser.lastReadSurahName || `Surah ${nextUser.lastReadSurah}`,
+          updatedAt: new Date().toISOString(),
+        };
+        setLastRead(progress);
+        localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
+      }
+
+      try {
+        await updateDoc(userRef, {
+          lastLoginAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // ignore offline or rule mismatch on timestamp ping
+      }
+    } else {
+      const safeUsername =
+        defaults?.username ||
+        (email.endsWith(`@${SYNTHETIC_EMAIL_DOMAIN}`)
+          ? email.split('@')[0].slice(0, 32)
+          : undefined);
+      const fallbackDisplayName = String(
+        defaults?.displayName || fbUser.displayName || safeUsername || 'Sahabat Hijrah',
+      ).slice(0, 120);
+
+      const nextUser: AppUser = {
+        uid: fbUser.uid,
+        username: safeUsername,
+        displayName: fallbackDisplayName,
+        email: email || undefined,
+        emailVerified: fbUser.emailVerified,
+        photoURL: fbUser.photoURL || undefined,
+        whatsappNumber: defaults?.whatsappNumber,
+        loginMethod: inferredMethod,
+        isOwner: false,
+      };
+
+      try {
+        await setDoc(userRef, {
+          uid: fbUser.uid,
+          email: email.slice(0, 160),
+          displayName: fallbackDisplayName,
+          ...(safeUsername && /^[a-z0-9_]{3,32}$/.test(safeUsername) ? { username: safeUsername } : {}),
+          ...(defaults?.whatsappNumber ? { whatsappNumber: defaults.whatsappNumber.slice(0, 32) } : {}),
+          loginMethod: inferredMethod,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        });
+      } catch {
+        // Profile still usable locally/offline if Firestore temporarily unreachable
+      }
+
+      setUser(nextUser);
+      saveOfflineProfile(nextUser);
+    }
+
+    try {
+      const favRef = doc(db, 'users', fbUser.uid, 'preferences', 'favorites');
+      const favSnap = await getDoc(favRef);
+      if (favSnap.exists()) {
+        const favData = favSnap.data();
+        const hadithList = Array.isArray(favData.favoriteHadithIds)
+          ? favData.favoriteHadithIds.filter((x): x is string => typeof x === 'string').slice(0, 200)
+          : [];
+        const doaList = Array.isArray(favData.favoriteDoaIds)
+          ? favData.favoriteDoaIds.filter((x): x is string => typeof x === 'string').slice(0, 200)
+          : [];
+        setFavoriteHadithIds(hadithList);
+        setFavoriteDoaIds(doaList);
+        localStorage.setItem(FAV_HADITH_KEY, JSON.stringify(hadithList));
+        localStorage.setItem(FAV_DOA_KEY, JSON.stringify(doaList));
+      }
+    } catch {
+      // ignore offline favorites load error
+    }
   }, []);
 
   useEffect(() => {
@@ -231,10 +420,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setFirebaseUser(fbUser);
       const cached = readCachedSignedInProfile();
 
-      // Keep existing verified Firebase Owner session alive if already signed in on Web
-      if (fbUser && fbUser.emailVerified && !isNativeMobileApp()) {
+      // Hydrate Firebase Auth session (Web owner Google session OR APK direct Firebase account)
+      if (fbUser && (shouldUseFirebaseDirectAuth() || fbUser.emailVerified)) {
         try {
-          await hydrateExistingGoogleSession(fbUser);
+          await hydrateFromFirestore(fbUser, cached && cached.uid === fbUser.uid ? cached : undefined);
           setAuthReady(true);
           return;
         } catch {
@@ -246,14 +435,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // On native APK without configured public API URL, keep previously online-verified account cached offline
-      if (isNativeMobileApp() && !isApiConfiguredForCurrentPlatform()) {
+      // Standalone APK using Firebase direct mode: keep cached profile if offline until explicit logout
+      if (shouldUseFirebaseDirectAuth()) {
         setUser(cached);
         setAuthReady(true);
         return;
       }
 
-      // Try refreshing session online; if offline or server unreachable, stay signed in with cached profile
+      // Web/PWA or APK with custom VITE_API_BASE_URL: check Express session online, fall back to cached profile offline
       try {
         const resp = await fetch(buildApiUrl('/api/auth/session'), {
           credentials: 'include',
@@ -266,32 +455,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
           applyServerUser(data.user);
         } else if (!contentType.includes('application/json')) {
-          // Proxy HTML or offline fallback: preserve cached online-authenticated profile
           setUser(cached);
         } else if (resp.status === 401 && !isNativeMobileApp()) {
           setSessionToken(null);
           setUser(null);
           saveOfflineProfile(null);
         } else {
-          // In native APK, keep cached profile when reopening offline (token lives in memory only)
           setUser(cached);
         }
       } catch {
-        // Offline mode after login: keep previously authenticated profile active until explicit logout
         setUser(cached);
       }
       setAuthReady(true);
     });
 
     return unsubscribe;
-  }, [applyServerUser, hydrateExistingGoogleSession]);
+  }, [applyServerUser, hydrateFromFirestore]);
 
   const loginWithUsername = async (username: string, password: string) => {
+    const clean = normalizeUsernameInput(username);
+    if (!clean) {
+      throw new Error('Username harus 3–32 karakter (huruf, angka, atau garis bawah _).');
+    }
+    if (password.length < 6) {
+      throw new Error('Kata sandi minimal 6 karakter.');
+    }
+
+    if (shouldUseFirebaseDirectAuth()) {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, usernameToEmail(clean), password);
+        await hydrateFromFirestore(cred.user, {
+          username: clean,
+          displayName: cred.user.displayName || clean,
+          loginMethod: 'username',
+        });
+        return;
+      } catch (err) {
+        throw new Error(mapFirebaseAuthError(err, 'login'));
+      }
+    }
+
     const resp = await fetch(buildApiUrl('/api/auth/username/login'), {
       method: 'POST',
       credentials: 'include',
       headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ username: username.trim().toLowerCase(), password }),
+      body: JSON.stringify({ username: clean, password }),
     });
     const data = await parseApiJson<{
       error?: string;
@@ -310,6 +518,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const claimOwnerUsername = async (password: string, displayName?: string) => {
+    if (shouldUseFirebaseDirectAuth()) {
+      await registerWithUsername('touwengs', displayName || 'Owner Luthfi Hijrah', password);
+      return;
+    }
     const resp = await fetch(buildApiUrl('/api/auth/owner/claim'), {
       method: 'POST',
       credentials: 'include',
@@ -332,11 +544,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const registerWithUsername = async (username: string, displayName: string, password: string) => {
+    const clean = normalizeUsernameInput(username);
+    if (!clean) {
+      throw new Error('Username harus 3–32 karakter (huruf, angka, atau garis bawah _).');
+    }
+    const cleanDisplay = displayName.trim().slice(0, 120);
+    if (!cleanDisplay) {
+      throw new Error('Nama lengkap wajib diisi.');
+    }
+    if (password.length < 6) {
+      throw new Error('Kata sandi minimal 6 karakter.');
+    }
+
+    if (shouldUseFirebaseDirectAuth()) {
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, usernameToEmail(clean), password);
+        await updateProfile(cred.user, { displayName: cleanDisplay }).catch(() => undefined);
+        await hydrateFromFirestore(cred.user, {
+          username: clean,
+          displayName: cleanDisplay,
+          loginMethod: 'username',
+        });
+        return;
+      } catch (err) {
+        throw new Error(mapFirebaseAuthError(err, 'register'));
+      }
+    }
+
     const resp = await fetch(buildApiUrl('/api/auth/username/register'), {
       method: 'POST',
       credentials: 'include',
       headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ username: username.trim().toLowerCase(), displayName, password }),
+      body: JSON.stringify({ username: clean, displayName: cleanDisplay, password }),
     });
     const data = await parseApiJson<{
       error?: string;
@@ -349,6 +588,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     applyServerUser(data.user, data.token);
   };
 
+  const loginWithWhatsAppPassword = async (phone: string, password: string) => {
+    const normalized = normalizePhoneInput(phone);
+    if (!normalized) {
+      throw new Error('Nomor WhatsApp tidak valid. Gunakan format seperti 081234567890.');
+    }
+    if (password.length < 6) {
+      throw new Error('Kata sandi minimal 6 karakter.');
+    }
+    try {
+      const cred = await signInWithEmailAndPassword(auth, phoneToEmail(normalized), password);
+      await hydrateFromFirestore(cred.user, {
+        username: deriveSafeUsernameFromPhone(normalized),
+        displayName: cred.user.displayName || 'Sahabat Hijrah',
+        whatsappNumber: normalized,
+        loginMethod: 'whatsapp',
+      });
+    } catch (err) {
+      throw new Error(mapFirebaseAuthError(err, 'login'));
+    }
+  };
+
+  const registerWithWhatsAppPassword = async (
+    phone: string,
+    fullName: string,
+    password: string,
+  ) => {
+    const normalized = normalizePhoneInput(phone);
+    if (!normalized) {
+      throw new Error('Nomor WhatsApp tidak valid. Gunakan format seperti 081234567890.');
+    }
+    const cleanDisplay = fullName.trim().slice(0, 120);
+    if (!cleanDisplay) {
+      throw new Error('Nama lengkap wajib diisi.');
+    }
+    if (password.length < 6) {
+      throw new Error('Kata sandi minimal 6 karakter.');
+    }
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, phoneToEmail(normalized), password);
+      await updateProfile(cred.user, { displayName: cleanDisplay }).catch(() => undefined);
+      await hydrateFromFirestore(cred.user, {
+        username: deriveSafeUsernameFromPhone(normalized),
+        displayName: cleanDisplay,
+        whatsappNumber: normalized,
+        loginMethod: 'whatsapp',
+      });
+    } catch (err) {
+      throw new Error(mapFirebaseAuthError(err, 'register'));
+    }
+  };
+
   const setWhatsAppSession = (waUser: AppUser, token?: string) => {
     if (token) {
       setSessionToken(token);
@@ -357,14 +647,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     saveOfflineProfile(waUser);
   };
 
+  const isFirebaseBackedCurrentUser = Boolean(firebaseUser && user && user.uid === firebaseUser.uid);
+
   const updateUsernameProfile = async (username: string, displayName?: string) => {
-    const cleanUsername = username.trim().toLowerCase();
-    if (!/^[a-z0-9_]{3,32}$/.test(cleanUsername)) {
+    const cleanUsername = normalizeUsernameInput(username);
+    if (!cleanUsername) {
       throw new Error('Username harus 3–32 karakter (hanya huruf kecil, angka, dan _).');
     }
     const cleanDisplay = (displayName ?? user?.displayName ?? cleanUsername).trim().slice(0, 120);
 
-    if (firebaseUser && user?.loginMethod === 'google') {
+    if (isFirebaseBackedCurrentUser && firebaseUser) {
       const userRef = doc(db, 'users', firebaseUser.uid);
       try {
         await updateDoc(userRef, {
@@ -372,15 +664,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           displayName: cleanDisplay,
           updatedAt: serverTimestamp(),
         });
-        setUser((prev) => {
-          if (!prev) return prev;
-          const updated = { ...prev, username: cleanUsername, displayName: cleanDisplay };
-          saveOfflineProfile(updated);
-          return updated;
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+      } catch {
+        // Keep local copy updated when offline or restricted
       }
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, username: cleanUsername, displayName: cleanDisplay };
+        saveOfflineProfile(updated);
+        return updated;
+      });
       return;
     }
 
@@ -400,7 +692,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       applyServerUser(data.user);
     } catch (err) {
-      // If offline inside native app, still update local profile copy so user isn't blocked
       if (isNativeMobileApp() && user) {
         const updated = { ...user, username: cleanUsername, displayName: cleanDisplay };
         setUser(updated);
@@ -413,22 +704,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateWhatsAppNumber = async (phone: string) => {
     const cleaned = phone.trim().slice(0, 32);
-    if (firebaseUser && user?.loginMethod === 'google') {
+    if (isFirebaseBackedCurrentUser && firebaseUser) {
       const userRef = doc(db, 'users', firebaseUser.uid);
       try {
         await updateDoc(userRef, {
           whatsappNumber: cleaned,
           updatedAt: serverTimestamp(),
         });
-        setUser((prev) => {
-          if (!prev) return prev;
-          const updated = { ...prev, whatsappNumber: cleaned };
-          saveOfflineProfile(updated);
-          return updated;
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+      } catch {
+        // Keep local copy updated if offline
       }
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, whatsappNumber: cleaned };
+        saveOfflineProfile(updated);
+        return updated;
+      });
     }
   };
 
@@ -442,18 +733,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setLastRead(progress);
     localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
 
-    if (firebaseUser && user?.loginMethod === 'google') {
+    if (isFirebaseBackedCurrentUser && firebaseUser) {
       const userRef = doc(db, 'users', firebaseUser.uid);
-      try {
-        await updateDoc(userRef, {
-          lastReadSurah: surahNumber,
-          lastReadAyah: ayahNumber,
-          lastReadSurahName: surahName.slice(0, 80),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUser.uid}`);
-      }
+      await updateDoc(userRef, {
+        lastReadSurah: surahNumber,
+        lastReadAyah: ayahNumber,
+        lastReadSurahName: surahName.slice(0, 80),
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
     } else if (user && isApiConfiguredForCurrentPlatform()) {
       await fetch(buildApiUrl('/api/auth/profile'), {
         method: 'PATCH',
@@ -469,7 +756,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const persistFavorites = async (nextHadiths: string[], nextDuas: string[]) => {
-    if (firebaseUser && user?.loginMethod === 'google') {
+    if (isFirebaseBackedCurrentUser && firebaseUser) {
       const favRef = doc(db, 'users', firebaseUser.uid, 'preferences', 'favorites');
       try {
         const existingFav = await getDoc(favRef);
@@ -487,8 +774,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: serverTimestamp(),
           });
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}/preferences/favorites`);
+      } catch {
+        // Offline safe: favorites already saved in localStorage
       }
       return;
     }
@@ -535,7 +822,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setSessionToken(null);
     if (auth.currentUser) {
-      await signOut(auth);
+      await signOut(auth).catch(() => undefined);
     }
     setUser(null);
     setFirebaseUser(null);
@@ -563,6 +850,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithUsername,
         claimOwnerUsername,
         registerWithUsername,
+        loginWithWhatsAppPassword,
+        registerWithWhatsAppPassword,
         setWhatsAppSession,
         updateUsernameProfile,
         updateWhatsAppNumber,
