@@ -295,6 +295,54 @@ public final class IslamicWidgetHelper {
     return s;
   }
 
+  public static class PrayerEpoch {
+    public final String label;
+    public final long epochMs;
+
+    public PrayerEpoch(String label, long epochMs) {
+      this.label = label;
+      this.epochMs = epochMs;
+    }
+  }
+
+  public static List<PrayerEpoch> computePrayerEpochsForDayOffset(CityConfig city, int dayOffset) {
+    List<PrayerEpoch> results = new ArrayList<>();
+    TimeZone tz = TimeZone.getTimeZone(city.timeZone);
+    Calendar cal = Calendar.getInstance(tz);
+    cal.add(Calendar.DAY_OF_YEAR, dayOffset);
+    double tzHours = tz.getOffset(cal.getTimeInMillis()) / 3600000.0;
+    double jd = toJulianDate(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+        - city.lng / (15.0 * 24.0);
+
+    double shift = tzHours - city.lng / 15.0;
+    double ihtiyat = 2.0 / 60.0;
+
+    double fajrH = fixHour(sunAngleTime(jd, 5.0 / 24.0, city.lat, 20.0, true) + shift + ihtiyat);
+    double dhuhrH = fixHour(12.0 + computeMidDay(jd, 12.0 / 24.0) + shift + ihtiyat);
+    double asrH = fixHour(asrTime(jd, 15.0 / 24.0, city.lat) + shift + ihtiyat);
+    double maghribH = fixHour(sunAngleTime(jd, 18.0 / 24.0, city.lat, 0.833, false) + shift + ihtiyat);
+    double ishaH = fixHour(sunAngleTime(jd, 19.5 / 24.0, city.lat, 18.0, false) + shift + ihtiyat);
+
+    String[] names = {"Subuh", "Dzuhur", "Ashar", "Maghrib", "Isya"};
+    double[] hoursArr = {fajrH, dhuhrH, asrH, maghribH, ishaH};
+
+    for (int i = 0; i < names.length; i++) {
+      double fixed = fixHour(hoursArr[i] + 0.5 / 60.0);
+      int hh = (int) Math.floor(fixed);
+      int mm = (int) Math.floor((fixed - hh) * 60.0);
+      Calendar tCal = Calendar.getInstance(tz);
+      tCal.set(Calendar.YEAR, cal.get(Calendar.YEAR));
+      tCal.set(Calendar.MONTH, cal.get(Calendar.MONTH));
+      tCal.set(Calendar.DAY_OF_MONTH, cal.get(Calendar.DAY_OF_MONTH));
+      tCal.set(Calendar.HOUR_OF_DAY, hh);
+      tCal.set(Calendar.MINUTE, mm);
+      tCal.set(Calendar.SECOND, 0);
+      tCal.set(Calendar.MILLISECOND, 0);
+      results.add(new PrayerEpoch(names[i], tCal.getTimeInMillis()));
+    }
+    return results;
+  }
+
   // ---- Hijri & Masehi Calendar ----
 
   public static class CalendarInfo {

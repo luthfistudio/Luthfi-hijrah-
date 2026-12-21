@@ -234,9 +234,11 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
 
       {isNative && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-50/70 px-4 py-3 text-xs text-emerald-950 leading-relaxed">
-          Tips Android: jika banner notifikasi tidak muncul di atas layar (misalnya pada HP vivo /
-          Funtouch OS), buka <strong>Pengaturan &gt; Aplikasi &gt; Luthfi Hijrah &gt; Notifikasi</strong>{' '}
-          lalu aktifkan <strong>Tampilkan Spanduk / Pop-up</strong> dan matikan pembatasan baterai.
+          Tips Android: suara <strong>Beduk + Pengantar + Adzan</strong> diputar melalui jalur{' '}
+          <strong>Alarm</strong> agar tetap berbunyi meski HP terkunci atau aplikasi ditutup. Pastikan{' '}
+          <strong>Volume Alarm</strong> dinaikkan, izin <strong>Notifikasi</strong> &amp;{' '}
+          <strong>Alarm &amp; Pengingat</strong> aktif, dan pembatasan baterai untuk{' '}
+          <strong>Luthfi Hijrah</strong> dimatikan (terutama di HP vivo / Xiaomi / Oppo).
         </div>
       )}
 

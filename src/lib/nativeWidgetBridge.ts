@@ -56,6 +56,18 @@ interface WidgetBridgePlugin {
     requested: boolean;
     reason: 'dialog_shown' | 'launcher_rejected' | 'unsupported_launcher';
   }>;
+  syncAdzanAlarm(options: {
+    enabled: boolean;
+    withBeduk: boolean;
+    trackFile: string;
+    alarmsJson?: string;
+  }): Promise<{ synced: boolean; scheduled: number; error?: string }>;
+  testNativeAdzan(options: {
+    withBeduk: boolean;
+    trackFile: string;
+    cityName: string;
+  }): Promise<{ started: boolean; error?: string }>;
+  stopNativeAdzan(): Promise<{ stopped: boolean }>;
 }
 
 const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge');
@@ -151,5 +163,63 @@ export async function pinNativeAndroidWidget(kind: NativeWidgetKind): Promise<Pi
     };
   } catch {
     return { requested: false, reason: 'plugin_missing' };
+  }
+}
+
+export function extractAdzanTrackFilename(trackUrl: string): string {
+  const parts = trackUrl.split('/');
+  return parts[parts.length - 1] || 'mecca_56_22_43ade766.mp3';
+}
+
+export async function syncAdzanAlarmToNative(options: {
+  enabled: boolean;
+  withBeduk: boolean;
+  trackUrl: string;
+  alarms: Array<{ label: string; atMs: number }>;
+}): Promise<boolean> {
+  if (!isNativeAndroidApp()) {
+    return false;
+  }
+  try {
+    const res = await WidgetBridge.syncAdzanAlarm({
+      enabled: options.enabled,
+      withBeduk: options.withBeduk,
+      trackFile: extractAdzanTrackFilename(options.trackUrl),
+      alarmsJson: JSON.stringify(options.alarms),
+    });
+    return Boolean(res?.synced);
+  } catch {
+    return false;
+  }
+}
+
+export async function testNativeAdzanPlayback(options: {
+  withBeduk: boolean;
+  trackUrl: string;
+  cityName: string;
+}): Promise<boolean> {
+  if (!isNativeAndroidApp()) {
+    return false;
+  }
+  try {
+    const res = await WidgetBridge.testNativeAdzan({
+      withBeduk: options.withBeduk,
+      trackFile: extractAdzanTrackFilename(options.trackUrl),
+      cityName: options.cityName,
+    });
+    return Boolean(res?.started);
+  } catch {
+    return false;
+  }
+}
+
+export async function stopNativeAdzanPlayback(): Promise<void> {
+  if (!isNativeAndroidApp()) {
+    return;
+  }
+  try {
+    await WidgetBridge.stopNativeAdzan();
+  } catch {
+    // older APK without native adzan service: safely ignore
   }
 }

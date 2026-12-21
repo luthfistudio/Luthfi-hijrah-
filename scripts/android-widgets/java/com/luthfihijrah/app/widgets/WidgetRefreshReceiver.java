@@ -27,6 +27,7 @@ public class WidgetRefreshReceiver extends BroadcastReceiver {
     try {
       IslamicWidgetHelper.updateAllWidgets(context);
       IslamicWidgetHelper.scheduleDailyRefresh(context);
+      AdzanAlarmScheduler.scheduleUpcomingAlarms(context);
     } catch (Exception ignored) {
     }
   }

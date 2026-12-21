@@ -975,7 +975,69 @@ const quranServiceOnlyXml = `
             android:name="com.luthfihijrah.app.widgets.QuranWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <receiver
+            android:name="com.luthfihijrah.app.widgets.AdzanAlarmReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_TRIGGER_ADZAN" />
+                <action android:name="com.luthfihijrah.app.ACTION_STOP_ADZAN" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.AdzanPlaybackService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 `;
+
+const adzanComponentsOnlyXml = `
+        <receiver
+            android:name="com.luthfihijrah.app.widgets.AdzanAlarmReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_TRIGGER_ADZAN" />
+                <action android:name="com.luthfihijrah.app.ACTION_STOP_ADZAN" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.AdzanPlaybackService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+`;
+
+const requiredAlarmPermissions = [
+  'android.permission.POST_NOTIFICATIONS',
+  'android.permission.SCHEDULE_EXACT_ALARM',
+  'android.permission.VIBRATE',
+  'android.permission.WAKE_LOCK',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+];
+for (const perm of requiredAlarmPermissions) {
+  if (!manifest.includes(perm)) {
+    manifest = manifest.replace(
+      '<application',
+      `    <uses-permission android:name="${perm}" />\n    <application`,
+    );
+  }
+}
 
 if (!manifest.includes('AdzanWidgetProvider')) {
   if (!manifest.includes('</application>')) {
@@ -989,6 +1051,10 @@ if (!manifest.includes('AdzanWidgetProvider')) {
   manifest = manifest.replace('</application>', `${quranServiceOnlyXml}\n    </application>`);
 }
 
+if (!manifest.includes('AdzanPlaybackService')) {
+  manifest = manifest.replace('</application>', `${adzanComponentsOnlyXml}\n    </application>`);
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 const verifyManifest = fs.readFileSync(manifestPath, 'utf8');
@@ -996,9 +1062,11 @@ if (
   !verifyManifest.includes('AdzanWidgetProvider') ||
   !verifyManifest.includes('QiblaWidgetProvider') ||
   !verifyManifest.includes('QuranWidgetProvider') ||
-  !verifyManifest.includes('QuranWidgetService')
+  !verifyManifest.includes('QuranWidgetService') ||
+  !verifyManifest.includes('AdzanAlarmReceiver') ||
+  !verifyManifest.includes('AdzanPlaybackService')
 ) {
-  console.error('Widget receiver verification failed in AndroidManifest.xml');
+  console.error('Widget/Adzan receiver verification failed in AndroidManifest.xml');
   process.exit(1);
 }
 

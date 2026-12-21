@@ -7,8 +7,8 @@ import {
   type ReminderSettings,
 } from './notifications';
 
-export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v2';
-export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v2';
+export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v3';
+export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v3';
 
 const SCHEDULED_ID_MIN = 1001;
 const SCHEDULED_ID_MAX = 8999;
@@ -178,6 +178,7 @@ export async function syncNativeAdzanSchedule(
   city: CityOption,
   reminders: ReminderSettings,
   autoAdzanActive: boolean,
+  options?: { skipAdzanLocalNotif?: boolean },
 ): Promise<NativeScheduleSyncResult> {
   if (!isNativeMobileApp()) {
     return { scheduledCount: 0, permissionGranted: false, exactAlarmGranted: false };
@@ -211,7 +212,7 @@ export async function syncNativeAdzanSchedule(
       const targetDay = new Date(nowMs + dayOffset * 86400000);
       const times = new PrayerTimes(coords, targetDay, params);
 
-      if (reminders.adzanAlert || autoAdzanActive) {
+      if (!options?.skipAdzanLocalNotif && (reminders.adzanAlert || autoAdzanActive)) {
         const prayerList = [
           { label: 'Subuh', at: times.fajr },
           { label: 'Dzuhur', at: times.dhuhr },

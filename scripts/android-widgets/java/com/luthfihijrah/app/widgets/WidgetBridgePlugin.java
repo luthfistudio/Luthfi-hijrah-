@@ -146,4 +146,79 @@ public class WidgetBridgePlugin extends Plugin {
     res.put("reason", requested ? "dialog_shown" : "launcher_rejected");
     call.resolve(res);
   }
+
+  @PluginMethod
+  public void syncAdzanAlarm(PluginCall call) {
+    try {
+      Context ctx = getContext();
+      boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+      boolean withBeduk = Boolean.TRUE.equals(call.getBoolean("withBeduk", true));
+      String trackFile = call.getString("trackFile", AdzanAlarmScheduler.DEFAULT_TRACK_FILE);
+      String alarmsJson = call.getString("alarmsJson", null);
+
+      AdzanAlarmScheduler.saveConfig(ctx, enabled, withBeduk, trackFile, alarmsJson);
+      int scheduled = AdzanAlarmScheduler.scheduleUpcomingAlarms(ctx);
+
+      JSObject res = new JSObject();
+      res.put("synced", true);
+      res.put("scheduled", scheduled);
+      call.resolve(res);
+    } catch (Exception e) {
+      JSObject res = new JSObject();
+      res.put("synced", false);
+      res.put("scheduled", 0);
+      res.put("error", e.getMessage());
+      call.resolve(res);
+    }
+  }
+
+  @PluginMethod
+  public void testNativeAdzan(PluginCall call) {
+    try {
+      Context ctx = getContext();
+      boolean withBeduk = Boolean.TRUE.equals(call.getBoolean("withBeduk", true));
+      String trackFile = call.getString("trackFile", AdzanAlarmScheduler.DEFAULT_TRACK_FILE);
+      String cityName = call.getString("cityName", IslamicWidgetHelper.getSavedCity(ctx).name);
+
+      Intent serviceIntent = new Intent(ctx, AdzanPlaybackService.class);
+      serviceIntent.setAction(AdzanPlaybackService.ACTION_START);
+      serviceIntent.putExtra(AdzanPlaybackService.EXTRA_PRAYER_LABEL, "Tes");
+      serviceIntent.putExtra(AdzanPlaybackService.EXTRA_CITY_NAME, cityName);
+      serviceIntent.putExtra(AdzanPlaybackService.EXTRA_WITH_BEDUK, withBeduk);
+      serviceIntent.putExtra(AdzanPlaybackService.EXTRA_TRACK_FILE, AdzanAlarmScheduler.sanitizeTrackFile(trackFile));
+      serviceIntent.putExtra(AdzanPlaybackService.EXTRA_IS_TEST, true);
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ctx.startForegroundService(serviceIntent);
+      } else {
+        ctx.startService(serviceIntent);
+      }
+
+      JSObject res = new JSObject();
+      res.put("started", true);
+      call.resolve(res);
+    } catch (Exception e) {
+      JSObject res = new JSObject();
+      res.put("started", false);
+      res.put("error", e.getMessage());
+      call.resolve(res);
+    }
+  }
+
+  @PluginMethod
+  public void stopNativeAdzan(PluginCall call) {
+    try {
+      Context ctx = getContext();
+      Intent stopIntent = new Intent(ctx, AdzanPlaybackService.class);
+      stopIntent.setAction(AdzanPlaybackService.ACTION_STOP);
+      ctx.startService(stopIntent);
+      JSObject res = new JSObject();
+      res.put("stopped", true);
+      call.resolve(res);
+    } catch (Exception e) {
+      JSObject res = new JSObject();
+      res.put("stopped", false);
+      call.resolve(res);
+    }
+  }
 }

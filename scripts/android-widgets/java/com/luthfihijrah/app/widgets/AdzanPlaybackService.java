@@ -1,0 +1,541 @@
+package com.luthfihijrah.app.widgets;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import com.luthfihijrah.app.MainActivity;
+import com.luthfihijrah.app.R;
+import java.util.Locale;
+
+public class AdzanPlaybackService extends Service {
+  public static final String ACTION_START = "com.luthfihijrah.app.ADZAN_SERVICE_START";
+  public static final String ACTION_STOP = "com.luthfihijrah.app.ADZAN_SERVICE_STOP";
+
+  public static final String EXTRA_PRAYER_LABEL = "prayerLabel";
+  public static final String EXTRA_CITY_NAME = "cityName";
+  public static final String EXTRA_WITH_BEDUK = "withBeduk";
+  public static final String EXTRA_TRACK_FILE = "trackFile";
+  public static final String EXTRA_IS_TEST = "isTest";
+
+  public static final int NOTIFICATION_ID = 7701;
+  private static final String CHANNEL_ID = "luthfi-adzan-playing-v3";
+  private static final String INTRO_TEXT = "Kita akan mendengarkan suara adzan dari Luthfi Hijrah";
+
+  private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private MediaPlayer mediaPlayer;
+  private TextToSpeech tts;
+  private PowerManager.WakeLock wakeLock;
+  private AudioManager audioManager;
+  private AudioFocusRequest audioFocusRequest;
+
+  private volatile boolean stopped = false;
+  private volatile int sessionToken = 0;
+
+  private String currentTitle = "Waktu Sholat — Luthfi Hijrah";
+  private String currentTrackFile = AdzanAlarmScheduler.DEFAULT_TRACK_FILE;
+
+  @Override
+  public IBinder onBind(Intent intent) {
+    return null;
+  }
+
+  @Override
+  public int onStartCommand(Intent intent, int flags, int startId) {
+    String action = intent != null ? intent.getAction() : null;
+    if (ACTION_STOP.equals(action)) {
+      stopPlaybackAndExit();
+      return START_NOT_STICKY;
+    }
+
+    String prayerLabel = intent != null ? intent.getStringExtra(EXTRA_PRAYER_LABEL) : "Sholat";
+    String cityName = intent != null ? intent.getStringExtra(EXTRA_CITY_NAME) : "";
+    boolean withBeduk = intent == null || intent.getBooleanExtra(EXTRA_WITH_BEDUK, true);
+    String trackFile = intent != null ? intent.getStringExtra(EXTRA_TRACK_FILE) : AdzanAlarmScheduler.DEFAULT_TRACK_FILE;
+    boolean isTest = intent != null && intent.getBooleanExtra(EXTRA_IS_TEST, false);
+
+    if (prayerLabel == null || prayerLabel.trim().isEmpty()) {
+      prayerLabel = "Sholat";
+    }
+    if (cityName == null || cityName.trim().isEmpty()) {
+      cityName = IslamicWidgetHelper.getSavedCity(this).name;
+    }
+
+    currentTitle = isTest
+        ? "Tes Adzan — " + cityName
+        : "Waktu Sholat " + prayerLabel + " — " + cityName;
+    currentTrackFile = AdzanAlarmScheduler.sanitizeTrackFile(trackFile);
+
+    // Must enter foreground immediately on Android 8–16 to prevent ForegroundServiceDidNotStartInTimeException
+    ensureChannel();
+    Notification initialNotif = buildNotification(
+        currentTitle,
+        withBeduk
+            ? "Memutar beduk, suara pengantar, dan adzan..."
+            : "Memutar kumandang adzan Luthfi Hijrah...");
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(NOTIFICATION_ID, initialNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+      } else {
+        startForeground(NOTIFICATION_ID, initialNotif);
+      }
+    } catch (Exception ignored) {
+    }
+
+    cleanupPlayersOnly();
+    stopped = false;
+    final int myToken = ++sessionToken;
+
+    acquireWakeLockAndFocus();
+
+    if (withBeduk) {
+      playBedukStep(myToken);
+    } else {
+      playAdzanStep(myToken);
+    }
+
+    return START_NOT_STICKY;
+  }
+
+  private void ensureChannel() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+    if (nm == null) return;
+    NotificationChannel existing = nm.getNotificationChannel(CHANNEL_ID);
+    if (existing != null) return;
+
+    NotificationChannel ch = new NotificationChannel(
+        CHANNEL_ID,
+        "Pemutar Adzan Aktif (Beduk & Pengantar)",
+        NotificationManager.IMPORTANCE_HIGH);
+    ch.setDescription("Menampilkan kontrol penghentian saat beduk, pengantar, dan adzan diputar.");
+    // Silent channel because AdzanPlaybackService plays crisp sequential audio itself on USAGE_ALARM
+    ch.setSound(null, null);
+    ch.enableVibration(true);
+    ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+    nm.createNotificationChannel(ch);
+  }
+
+  private Notification buildNotification(String title, String body) {
+    Intent openIntent = new Intent(this, MainActivity.class);
+    openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      piFlags |= PendingIntent.FLAG_IMMUTABLE;
+    }
+    PendingIntent contentIntent = PendingIntent.getActivity(this, 7710, openIntent, piFlags);
+
+    Intent stopIntent = new Intent(this, AdzanAlarmReceiver.class);
+    stopIntent.setAction(AdzanAlarmReceiver.ACTION_STOP_ADZAN);
+    PendingIntent stopPending = PendingIntent.getBroadcast(this, 7711, stopIntent, piFlags);
+
+    Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        ? new Notification.Builder(this, CHANNEL_ID)
+        : new Notification.Builder(this);
+
+    builder
+        .setSmallIcon(R.drawable.ic_stat_adzan)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(new Notification.BigTextStyle().bigText(body))
+        .setContentIntent(contentIntent)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setCategory(Notification.CATEGORY_ALARM);
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      builder.setVisibility(Notification.VISIBILITY_PUBLIC);
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      Notification.Action stopAction = new Notification.Action.Builder(
+          null, "Hentikan Adzan", stopPending).build();
+      builder.addAction(stopAction);
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+      builder.addAction(0, "Hentikan Adzan", stopPending);
+    }
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      builder.setPriority(Notification.PRIORITY_MAX);
+    }
+
+    return builder.build();
+  }
+
+  private void updateNotificationText(String body) {
+    try {
+      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm != null) {
+        nm.notify(NOTIFICATION_ID, buildNotification(currentTitle, body));
+      }
+    } catch (Exception ignored) {
+    }
+  }
+
+  private AudioAttributes buildAlarmAudioAttributes() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      return new AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_ALARM)
+          .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+          .build();
+    }
+    return null;
+  }
+
+  private void acquireWakeLockAndFocus() {
+    try {
+      if (wakeLock == null) {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "luthfihijrah:adzan_playback");
+          wakeLock.setReferenceCounted(false);
+        }
+      }
+      if (wakeLock != null && !wakeLock.isHeld()) {
+        wakeLock.acquire(5 * 60 * 1000L);
+      }
+    } catch (Exception ignored) {
+    }
+
+    try {
+      audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+      if (audioManager == null) return;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        AudioAttributes attrs = buildAlarmAudioAttributes();
+        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(attrs)
+            .setWillPauseWhenDucked(false)
+            .build();
+        audioManager.requestAudioFocus(audioFocusRequest);
+      } else {
+        audioManager.requestAudioFocus(
+            null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+      }
+    } catch (Exception ignored) {
+    }
+  }
+
+  private void playBedukStep(final int token) {
+    if (stopped || token != sessionToken) return;
+    updateNotificationText("1/3 · Membunyikan beduk panggilan sholat...");
+
+    final boolean[] advanced = new boolean[]{false};
+    final Runnable nextStep = () -> {
+      if (stopped || token != sessionToken || advanced[0]) return;
+      advanced[0] = true;
+      releaseMediaPlayer();
+      playVoiceIntroStep(token);
+    };
+
+    // Safety timeout so service never stalls if MediaPlayer fails silently
+    mainHandler.postDelayed(nextStep, 4800L);
+
+    try {
+      MediaPlayer mp = new MediaPlayer();
+      mediaPlayer = mp;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        mp.setAudioAttributes(buildAlarmAudioAttributes());
+      } else {
+        mp.setAudioStreamType(AudioManager.STREAM_ALARM);
+      }
+      AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.bedug_pattern);
+      if (afd == null) {
+        nextStep.run();
+        return;
+      }
+      mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+      afd.close();
+      mp.setVolume(1.0f, 1.0f);
+      mp.setOnCompletionListener(player -> mainHandler.post(nextStep));
+      mp.setOnErrorListener((player, what, extra) -> {
+        mainHandler.post(nextStep);
+        return true;
+      });
+      mp.prepare();
+      if (stopped || token != sessionToken) {
+        releaseMediaPlayer();
+        return;
+      }
+      mp.start();
+    } catch (Exception ignored) {
+      mainHandler.post(nextStep);
+    }
+  }
+
+  private void playVoiceIntroStep(final int token) {
+    if (stopped || token != sessionToken) return;
+    updateNotificationText("2/3 · Suara pengantar: \"" + INTRO_TEXT + "\"");
+
+    final boolean[] advanced = new boolean[]{false};
+    final Runnable nextStep = () -> {
+      if (stopped || token != sessionToken || advanced[0]) return;
+      advanced[0] = true;
+      releaseTts();
+      playAdzanStep(token);
+    };
+
+    // Always advance to adzan even if device TTS engine is missing or slow
+    mainHandler.postDelayed(nextStep, 5200L);
+
+    try {
+      tts = new TextToSpeech(this, status -> {
+        if (stopped || token != sessionToken || advanced[0]) return;
+        if (status != TextToSpeech.SUCCESS || tts == null) {
+          mainHandler.post(nextStep);
+          return;
+        }
+        try {
+          Locale idLocale = new Locale("id", "ID");
+          int langRes = tts.setLanguage(idLocale);
+          if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.setLanguage(new Locale("ms", "MY"));
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            tts.setAudioAttributes(buildAlarmAudioAttributes());
+          }
+          tts.setSpeechRate(0.95f);
+          tts.setPitch(1.0f);
+          tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override
+            public void onStart(String utteranceId) {}
+
+            @Override
+            public void onDone(String utteranceId) {
+              mainHandler.postDelayed(nextStep, 280L);
+            }
+
+            @Override
+            public void onError(String utteranceId) {
+              mainHandler.post(nextStep);
+            }
+          });
+
+          Bundle params = new Bundle();
+          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            params.putString(TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(AudioManager.STREAM_ALARM));
+          } else {
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+          }
+          int res = tts.speak(INTRO_TEXT, TextToSpeech.QUEUE_FLUSH, params, "lh_adzan_intro");
+          if (res != TextToSpeech.SUCCESS) {
+            mainHandler.post(nextStep);
+          }
+        } catch (Exception ignored) {
+          mainHandler.post(nextStep);
+        }
+      });
+    } catch (Exception ignored) {
+      mainHandler.post(nextStep);
+    }
+  }
+
+  private void playAdzanStep(final int token) {
+    if (stopped || token != sessionToken) return;
+    updateNotificationText("3/3 · Sedang mengumandangkan Adzan Luthfi Hijrah...");
+
+    // Try selected MP3 from assets first, then fall back to res/raw/adzan_alarm.mp3
+    if (startAdzanFromAssets(token, currentTrackFile)) {
+      return;
+    }
+    if (startAdzanFromRawFallback(token)) {
+      return;
+    }
+    stopPlaybackAndExit();
+  }
+
+  private boolean startAdzanFromAssets(final int token, String trackFile) {
+    AssetFileDescriptor afd = null;
+    try {
+      afd = getAssets().openFd("public/assets/aistudio/" + AdzanAlarmScheduler.sanitizeTrackFile(trackFile));
+      MediaPlayer mp = new MediaPlayer();
+      mediaPlayer = mp;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        mp.setAudioAttributes(buildAlarmAudioAttributes());
+      } else {
+        mp.setAudioStreamType(AudioManager.STREAM_ALARM);
+      }
+      mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+      afd.close();
+      afd = null;
+      mp.setVolume(1.0f, 1.0f);
+      mp.setOnCompletionListener(player -> mainHandler.post(() -> {
+        if (token == sessionToken) stopPlaybackAndExit();
+      }));
+      mp.setOnErrorListener((player, what, extra) -> {
+        mainHandler.post(() -> {
+          if (stopped || token != sessionToken) return;
+          releaseMediaPlayer();
+          if (!startAdzanFromRawFallback(token)) {
+            stopPlaybackAndExit();
+          }
+        });
+        return true;
+      });
+      mp.prepare();
+      if (stopped || token != sessionToken) {
+        releaseMediaPlayer();
+        return true;
+      }
+      mp.start();
+      return true;
+    } catch (Exception ignored) {
+      if (afd != null) {
+        try {
+          afd.close();
+        } catch (Exception ignored2) {
+        }
+      }
+      releaseMediaPlayer();
+      return false;
+    }
+  }
+
+  private boolean startAdzanFromRawFallback(final int token) {
+    AssetFileDescriptor afd = null;
+    try {
+      afd = getResources().openRawResourceFd(R.raw.adzan_alarm);
+      if (afd == null) return false;
+      MediaPlayer mp = new MediaPlayer();
+      mediaPlayer = mp;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        mp.setAudioAttributes(buildAlarmAudioAttributes());
+      } else {
+        mp.setAudioStreamType(AudioManager.STREAM_ALARM);
+      }
+      mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+      afd.close();
+      afd = null;
+      mp.setVolume(1.0f, 1.0f);
+      mp.setOnCompletionListener(player -> mainHandler.post(() -> {
+        if (token == sessionToken) stopPlaybackAndExit();
+      }));
+      mp.setOnErrorListener((player, what, extra) -> {
+        mainHandler.post(() -> {
+          if (token == sessionToken) stopPlaybackAndExit();
+        });
+        return true;
+      });
+      mp.prepare();
+      if (stopped || token != sessionToken) {
+        releaseMediaPlayer();
+        return true;
+      }
+      mp.start();
+      return true;
+    } catch (Exception ignored) {
+      if (afd != null) {
+        try {
+          afd.close();
+        } catch (Exception ignored2) {
+        }
+      }
+      releaseMediaPlayer();
+      return false;
+    }
+  }
+
+  private void releaseMediaPlayer() {
+    if (mediaPlayer != null) {
+      try {
+        if (mediaPlayer.isPlaying()) {
+          mediaPlayer.stop();
+        }
+      } catch (Exception ignored) {
+      }
+      try {
+        mediaPlayer.release();
+      } catch (Exception ignored) {
+      }
+      mediaPlayer = null;
+    }
+  }
+
+  private void releaseTts() {
+    if (tts != null) {
+      try {
+        tts.stop();
+      } catch (Exception ignored) {
+      }
+      try {
+        tts.shutdown();
+      } catch (Exception ignored) {
+      }
+      tts = null;
+    }
+  }
+
+  private void cleanupPlayersOnly() {
+    mainHandler.removeCallbacksAndMessages(null);
+    releaseMediaPlayer();
+    releaseTts();
+  }
+
+  private void stopPlaybackAndExit() {
+    stopped = true;
+    sessionToken++;
+    cleanupPlayersOnly();
+
+    if (audioManager != null) {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+          audioManager.abandonAudioFocusRequest(audioFocusRequest);
+        } else {
+          audioManager.abandonAudioFocus(null);
+        }
+      } catch (Exception ignored) {
+      }
+      audioFocusRequest = null;
+    }
+
+    if (wakeLock != null && wakeLock.isHeld()) {
+      try {
+        wakeLock.release();
+      } catch (Exception ignored) {
+      }
+    }
+
+    try {
+      stopForeground(true);
+    } catch (Exception ignored) {
+    }
+    try {
+      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm != null) {
+        nm.cancel(NOTIFICATION_ID);
+      }
+    } catch (Exception ignored) {
+    }
+    stopSelf();
+  }
+
+  @Override
+  public void onDestroy() {
+    stopped = true;
+    sessionToken++;
+    cleanupPlayersOnly();
+    if (wakeLock != null && wakeLock.isHeld()) {
+      try {
+        wakeLock.release();
+      } catch (Exception ignored) {
+      }
+    }
+    super.onDestroy();
+  }
+}

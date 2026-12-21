@@ -45,8 +45,12 @@ import {
   syncNativeAdzanSchedule,
 } from './lib/nativeAdzanScheduler';
 import {
+  isNativeAndroidApp,
+  stopNativeAdzanPlayback,
+  syncAdzanAlarmToNative,
   syncCityToNativeWidgets,
   syncQuranLastReadToNativeWidgets,
+  testNativeAdzanPlayback,
 } from './lib/nativeWidgetBridge';
 import {
   DEFAULT_REMINDER_SETTINGS,
@@ -153,6 +157,7 @@ export default function App() {
   const [adzanNotifNote, setAdzanNotifNote] = useState('');
   const [isCompactLandscape, setIsCompactLandscape] = useState(false);
   const firedEventsRef = useRef<Set<string>>(new Set());
+  const nativeAdzanAlarmActiveRef = useRef(false);
   const handleSplashComplete = useCallback(() => setShowSplash(false), []);
 
   useEffect(() => {
@@ -194,8 +199,53 @@ export default function App() {
 
   // Sync native Android/iOS background Adzan & prayer alarms when packaged with Capacitor
   useEffect(() => {
-    void syncNativeAdzanSchedule(selectedCity, reminders, autoAdzanEnabled);
-  }, [autoAdzanEnabled, reminders, selectedCity]);
+    let active = true;
+    const syncAll = async () => {
+      const enabled = autoAdzanEnabled || reminders.adzanAlert;
+      let nativeSynced = false;
+
+      if (isNativeAndroidApp()) {
+        const coords = new Coordinates(selectedCity.lat, selectedCity.lng);
+        const params = CalculationMethod.Singapore();
+        params.madhab = Madhab.Shafi;
+        const nowMs = Date.now();
+        const alarms: Array<{ label: string; atMs: number }> = [];
+        for (let dayOffset = 0; dayOffset < 3; dayOffset += 1) {
+          const day = new Date(nowMs + dayOffset * 86400000);
+          const times = new PrayerTimes(coords, day, params);
+          const entries = [
+            { label: 'Subuh', at: times.fajr },
+            { label: 'Dzuhur', at: times.dhuhr },
+            { label: 'Ashar', at: times.asr },
+            { label: 'Maghrib', at: times.maghrib },
+            { label: 'Isya', at: times.isha },
+          ];
+          for (const e of entries) {
+            if (e.at.getTime() > nowMs + 5000) {
+              alarms.push({ label: e.label, atMs: e.at.getTime() });
+            }
+          }
+        }
+        nativeSynced = await syncAdzanAlarmToNative({
+          enabled,
+          withBeduk: bedukEnabled,
+          trackUrl: activeTrack.url,
+          alarms,
+        });
+      }
+
+      if (!active) return;
+      nativeAdzanAlarmActiveRef.current = nativeSynced;
+      await syncNativeAdzanSchedule(selectedCity, reminders, autoAdzanEnabled, {
+        skipAdzanLocalNotif: nativeSynced,
+      });
+    };
+
+    void syncAll();
+    return () => {
+      active = false;
+    };
+  }, [activeTrack.url, autoAdzanEnabled, bedukEnabled, reminders, selectedCity]);
 
   // Sync selected city to Android native Home Screen Widgets
   useEffect(() => {
@@ -369,6 +419,24 @@ export default function App() {
 
   const handleTestFullAdzan = () => {
     unlockMobileAudio(activeTrack.url);
+    if (isNativeAndroidApp()) {
+      void testNativeAdzanPlayback({
+        withBeduk: bedukEnabled,
+        trackUrl: activeTrack.url,
+        cityName: selectedCity.name,
+      }).then((started) => {
+        if (!started) {
+          void dispatchIslamicNotification(
+            `Tes Waktu Sholat — ${selectedCity.name}`,
+            'Memutar beduk, suara pengantar, dan kumandang Adzan Luthfi Hijrah.',
+            'luthfi-hijrah-test-adzan',
+            { silent: true, channel: 'adzan' },
+          );
+          triggerAdzanWithHandlers(activeTrack.url, bedukEnabled);
+        }
+      });
+      return;
+    }
     void dispatchIslamicNotification(
       `Tes Waktu Sholat — ${selectedCity.name}`,
       'Memutar beduk, suara pengantar, dan kumandang Adzan Luthfi Hijrah.',
@@ -423,6 +491,7 @@ export default function App() {
 
   const handleStopAudio = () => {
     stopAdzanSequence();
+    void stopNativeAdzanPlayback();
     setAdzanPhase('idle');
     setAdzanError('');
     setAdzanAutoplayBlocked(false);
@@ -450,11 +519,16 @@ export default function App() {
       const eventId = `${todayKey}-adzan-${p.key}`;
       if (p.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
         firedEventsRef.current.add(eventId);
+        // On Android APK when native AlarmManager + AdzanPlaybackService is active,
+        // it already fires the exact notification + Beduk + Voice Intro + Adzan MP3 via USAGE_ALARM.
+        if (nativeAdzanAlarmActiveRef.current) {
+          continue;
+        }
         const title = `Waktu Sholat ${p.key} — ${selectedCity.name}`;
         const body = 'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.';
         const audioReadyInApp = isAudioContextActive();
-        // If autoAdzan is ON and WebAudio is NOT unlocked, let the native alarm play sound so it is never silent!
-        const shouldSilenceNotice = autoAdzanEnabled && audioReadyInApp;
+        // On web/older APK: keep native notification audible unless WebAudio is truly active & not blocked
+        const shouldSilenceNotice = !isNativeMobileApp() && autoAdzanEnabled && audioReadyInApp;
         if (reminders.adzanAlert) {
           void dispatchIslamicNotification(title, body, eventId, {
             silent: shouldSilenceNotice,
@@ -465,7 +539,7 @@ export default function App() {
           triggerAdzanWithHandlers(
             activeTrack.url,
             bedukEnabled,
-            shouldSilenceNotice ? { title, body, eventId } : undefined,
+            { title, body, eventId },
           );
         }
       }
