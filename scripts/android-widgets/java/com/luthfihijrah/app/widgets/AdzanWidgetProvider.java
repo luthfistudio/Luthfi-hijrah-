@@ -36,6 +36,7 @@ public class AdzanWidgetProvider extends AppWidgetProvider {
     IslamicWidgetHelper.PrayerSummary summary = IslamicWidgetHelper.computeTodayPrayers(city);
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_adzan);
+    views.setImageViewResource(R.id.widget_adzan_sticker, R.drawable.reaction_adzan);
     views.setTextViewText(R.id.widget_adzan_city, "Luthfi Hijrah · Adzan · " + city.name);
     views.setTextViewText(R.id.widget_adzan_next_title, "Berikutnya: " + summary.nextName);
     views.setTextViewText(R.id.widget_adzan_next_time, summary.nextTime);

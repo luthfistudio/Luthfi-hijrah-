@@ -79,4 +79,15 @@
             android:textColor="#475569"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_cal_sticker"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/widget_sticker_bg"
+        android:contentDescription="Stiker reaksi Kalender Luthfi Hijrah"
+        android:padding="2dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/reaction_salam" />
 </LinearLayout>

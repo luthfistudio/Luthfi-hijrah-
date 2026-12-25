@@ -7,6 +7,7 @@ import {
   INDO_MONTH_NAMES,
   INDO_WEEKDAYS_SHORT,
 } from '../lib/hijriCalendar';
+import { MascotSticker } from './MascotSticker';
 
 interface HijriCalendarPanelProps {
   now: Date;
@@ -134,12 +135,15 @@ export const HijriCalendarPanel: React.FC<HijriCalendarPanelProps> = ({ now }) =
             </p>
           </div>
 
-          <div className="rounded-2xl border border-amber-400/30 bg-[#02241B]/80 px-5 py-4 space-y-1 shrink-0">
-            <p className="text-[11px] text-amber-200/80">Tanggal Hari Ini</p>
-            <p className="text-sm font-semibold text-white">{todayIndo}</p>
-            <p className="font-display text-2xl font-bold text-amber-300">
-              {todayHijri.formatted}
-            </p>
+          <div className="flex items-center gap-3 shrink-0">
+            <MascotSticker reaction="salam" size="lg" alt="Salam hangat kalender Hijriyah" />
+            <div className="rounded-2xl border border-amber-400/30 bg-[#02241B]/80 px-5 py-4 space-y-1 shrink-0">
+              <p className="text-[11px] text-amber-200/80">Tanggal Hari Ini</p>
+              <p className="text-sm font-semibold text-white">{todayIndo}</p>
+              <p className="font-display text-2xl font-bold text-amber-300">
+                {todayHijri.formatted}
+              </p>
+            </div>
           </div>
         </div>
       </div>

@@ -881,10 +881,24 @@ const widgetReceiversXml = `
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_TOGGLE_QIBLA_LIVE" />
+                <action android:name="com.luthfihijrah.app.ACTION_REFRESH_QIBLA" />
+            </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_qibla_info" />
         </receiver>
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.QiblaCompassService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live Qibla compass sensor updates for home screen widget" />
+        </service>
 
         <receiver
             android:name="com.luthfihijrah.app.widgets.QuranWidgetProvider"
@@ -1021,6 +1035,18 @@ const adzanComponentsOnlyXml = `
             android:foregroundServiceType="mediaPlayback" />
 `;
 
+const qiblaServiceOnlyXml = `
+        <service
+            android:name="com.luthfihijrah.app.widgets.QiblaCompassService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live Qibla compass sensor updates for home screen widget" />
+        </service>
+`;
+
 const requiredAlarmPermissions = [
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.SCHEDULE_EXACT_ALARM',
@@ -1028,6 +1054,7 @@ const requiredAlarmPermissions = [
   'android.permission.WAKE_LOCK',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+  'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
   'android.permission.RECEIVE_BOOT_COMPLETED',
 ];
 for (const perm of requiredAlarmPermissions) {
@@ -1055,12 +1082,17 @@ if (!manifest.includes('AdzanPlaybackService')) {
   manifest = manifest.replace('</application>', `${adzanComponentsOnlyXml}\n    </application>`);
 }
 
+if (!manifest.includes('QiblaCompassService')) {
+  manifest = manifest.replace('</application>', `${qiblaServiceOnlyXml}\n    </application>`);
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 const verifyManifest = fs.readFileSync(manifestPath, 'utf8');
 if (
   !verifyManifest.includes('AdzanWidgetProvider') ||
   !verifyManifest.includes('QiblaWidgetProvider') ||
+  !verifyManifest.includes('QiblaCompassService') ||
   !verifyManifest.includes('QuranWidgetProvider') ||
   !verifyManifest.includes('QuranWidgetService') ||
   !verifyManifest.includes('AdzanAlarmReceiver') ||

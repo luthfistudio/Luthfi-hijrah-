@@ -44,8 +44,12 @@ public final class IslamicWidgetHelper {
   public static final String KEY_QURAN_AYAH_NUM = "quran_ayah_num";
   public static final String KEY_QURAN_ARABIC = "quran_arabic";
   public static final String KEY_QURAN_TRANSLATION = "quran_translation";
+  public static final String KEY_QIBLA_LIVE_ENABLED = "qibla_live_enabled";
+  public static final String KEY_QIBLA_LAST_HEADING = "qibla_last_heading";
 
   public static final String ACTION_DAILY_WIDGET_UPDATE = "com.luthfihijrah.app.ACTION_DAILY_WIDGET_UPDATE";
+  public static final String ACTION_TOGGLE_QIBLA_LIVE = "com.luthfihijrah.app.ACTION_TOGGLE_QIBLA_LIVE";
+  public static final String ACTION_REFRESH_QIBLA = "com.luthfihijrah.app.ACTION_REFRESH_QIBLA";
 
   private static final double KAABA_LAT = 21.422487;
   private static final double KAABA_LNG = 39.826206;
@@ -463,57 +467,141 @@ public final class IslamicWidgetHelper {
     return qi;
   }
 
+  public static double normalizeSigned180(double deg) {
+    double d = ((deg + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+    return d;
+  }
+
+  public static boolean isQiblaLiveEnabled(Context ctx) {
+    SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    return prefs.getBoolean(KEY_QIBLA_LIVE_ENABLED, true);
+  }
+
+  public static boolean hasQiblaWidgets(Context ctx) {
+    try {
+      AppWidgetManager manager = AppWidgetManager.getInstance(ctx);
+      int[] ids = manager.getAppWidgetIds(new ComponentName(ctx, QiblaWidgetProvider.class));
+      return ids != null && ids.length > 0;
+    } catch (Exception ignored) {
+      return false;
+    }
+  }
+
   public static Bitmap createQiblaCompassBitmap(double bearingDeg) {
-    int size = 180;
+    return createQiblaCompassBitmap(bearingDeg, 0.0, false);
+  }
+
+  public static Bitmap createQiblaCompassBitmap(double bearingDeg, double headingDeg, boolean hasHeading) {
+    int size = 220;
     Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
     Canvas canvas = new Canvas(bmp);
     float cx = size / 2f;
     float cy = size / 2f;
-    float r = size * 0.44f;
+    float r = size * 0.43f;
 
+    boolean isAligned = hasHeading && Math.abs(normalizeSigned180(bearingDeg - headingDeg)) <= 6.0;
+    int ringColor = Color.parseColor(isAligned ? "#34D399" : "#D4AF37");
+    int needleColor = Color.parseColor(isAligned ? "#34D399" : "#FBBF24");
+
+    // Static top phone-heading reference marker
+    Paint topRefPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    topRefPaint.setColor(Color.parseColor(isAligned ? "#34D399" : "#FEF3C7"));
+    Path topRef = new Path();
+    topRef.moveTo(cx, cy - r - 12f);
+    topRef.lineTo(cx - 7f, cy - r - 2f);
+    topRef.lineTo(cx + 7f, cy - r - 2f);
+    topRef.close();
+    canvas.drawPath(topRef, topRefPaint);
+
+    // Compass dial background
     Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     bgPaint.setColor(Color.parseColor("#022C22"));
     canvas.drawCircle(cx, cy, r, bgPaint);
 
+    // Outer & inner decorative rings
     Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     ringPaint.setStyle(Paint.Style.STROKE);
-    ringPaint.setStrokeWidth(4f);
-    ringPaint.setColor(Color.parseColor("#D4AF37"));
+    ringPaint.setStrokeWidth(5f);
+    ringPaint.setColor(ringColor);
     canvas.drawCircle(cx, cy, r, ringPaint);
 
+    Paint innerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    innerRingPaint.setStyle(Paint.Style.STROKE);
+    innerRingPaint.setStrokeWidth(1.6f);
+    innerRingPaint.setColor(Color.parseColor("#1D5E4C"));
+    canvas.drawCircle(cx, cy, r * 0.72f, innerRingPaint);
+
+    // Layer 1: Rotating North-Up Compass Rose (rotates by -headingDeg so U points to physical North)
+    float dialRotation = hasHeading ? (float) (-headingDeg) : 0f;
+    canvas.save();
+    canvas.rotate(dialRotation, cx, cy);
+
+    Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    tickPaint.setColor(Color.parseColor("#6EE7B7"));
+    tickPaint.setStrokeWidth(2f);
+    for (int deg = 0; deg < 360; deg += 30) {
+      if (deg % 90 == 0) continue;
+      canvas.save();
+      canvas.rotate(deg, cx, cy);
+      canvas.drawLine(cx, cy - r + 5f, cx, cy - r + 13f, tickPaint);
+      canvas.restore();
+    }
+
+    Paint northTrianglePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    northTrianglePaint.setColor(Color.parseColor("#F87171"));
+    Path nTri = new Path();
+    nTri.moveTo(cx, cy - r + 4f);
+    nTri.lineTo(cx - 6f, cy - r + 14f);
+    nTri.lineTo(cx + 6f, cy - r + 14f);
+    nTri.close();
+    canvas.drawPath(nTri, northTrianglePaint);
+
     Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    textPaint.setColor(Color.parseColor("#FCD34D"));
-    textPaint.setTextSize(18f);
+    textPaint.setColor(Color.parseColor("#FCA5A5"));
+    textPaint.setTextSize(20f);
     textPaint.setTextAlign(Paint.Align.CENTER);
     textPaint.setFakeBoldText(true);
-    canvas.drawText("U", cx, cy - r + 22f, textPaint);
+    canvas.drawText("U", cx, cy - r + 33f, textPaint);
 
     textPaint.setColor(Color.parseColor("#D1FAE5"));
-    textPaint.setTextSize(15f);
-    canvas.drawText("S", cx, cy + r - 10f, textPaint);
-    canvas.drawText("T", cx + r - 15f, cy + 5f, textPaint);
-    canvas.drawText("B", cx - r + 15f, cy + 5f, textPaint);
+    textPaint.setTextSize(17f);
+    canvas.drawText("S", cx, cy + r - 13f, textPaint);
+    canvas.drawText("T", cx + r - 19f, cy + 6f, textPaint);
+    canvas.drawText("B", cx - r + 19f, cy + 6f, textPaint);
+    canvas.restore();
 
+    // Layer 2: Direct Qibla Needle (rotates to bearingDeg - headingDeg so arrow always points to Ka'bah)
+    float arrowRotation = hasHeading ? (float) (bearingDeg - headingDeg) : (float) bearingDeg;
     canvas.save();
-    canvas.rotate((float) bearingDeg, cx, cy);
+    canvas.rotate(arrowRotation, cx, cy);
+
+    Paint tailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    tailPaint.setColor(Color.parseColor("#1D5E4C"));
+    tailPaint.setStrokeWidth(5f);
+    tailPaint.setStrokeCap(Paint.Cap.ROUND);
+    canvas.drawLine(cx, cy, cx, cy + r * 0.42f, tailPaint);
 
     Paint needlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    needlePaint.setColor(Color.parseColor("#FBBF24"));
-    needlePaint.setStrokeWidth(6f);
+    needlePaint.setColor(needleColor);
+    needlePaint.setStrokeWidth(7f);
     needlePaint.setStrokeCap(Paint.Cap.ROUND);
-    canvas.drawLine(cx, cy, cx, cy - r + 28f, needlePaint);
+    canvas.drawLine(cx, cy, cx, cy - r + 34f, needlePaint);
 
     Path arrow = new Path();
-    arrow.moveTo(cx, cy - r + 16f);
-    arrow.lineTo(cx - 11f, cy - r + 36f);
-    arrow.lineTo(cx + 11f, cy - r + 36f);
+    arrow.moveTo(cx, cy - r + 14f);
+    arrow.lineTo(cx - 14f, cy - r + 40f);
+    arrow.lineTo(cx + 14f, cy - r + 40f);
     arrow.close();
     canvas.drawPath(arrow, needlePaint);
     canvas.restore();
 
-    Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    dotPaint.setColor(Color.parseColor("#FBBF24"));
-    canvas.drawCircle(cx, cy, 8f, dotPaint);
+    // Center pivot cap
+    Paint dotOuter = new Paint(Paint.ANTI_ALIAS_FLAG);
+    dotOuter.setColor(needleColor);
+    canvas.drawCircle(cx, cy, 10f, dotOuter);
+    Paint dotInner = new Paint(Paint.ANTI_ALIAS_FLAG);
+    dotInner.setColor(Color.parseColor("#022C22"));
+    canvas.drawCircle(cx, cy, 4f, dotInner);
 
     return bmp;
   }

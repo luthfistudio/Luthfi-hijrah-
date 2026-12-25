@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Coordinates, Qibla } from 'adhan';
 import { Compass, LocateFixed, Navigation } from 'lucide-react';
 import type { CityOption } from '../data/cities';
+import { MascotSticker } from './MascotSticker';
 
 interface QiblaCompassPanelProps {
   selectedCity: CityOption;
@@ -174,16 +175,23 @@ export const QiblaCompassPanel: React.FC<QiblaCompassPanelProps> = ({
               Menuju Ka&apos;bah Al-Musyarrafah
             </h2>
           </div>
-          <div
-            className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
-              isAligned
-                ? 'bg-amber-400 text-emerald-950'
-                : 'border border-amber-400/35 bg-emerald-950/60 text-amber-100'
-            }`}
-          >
-            {isAligned
-              ? 'Tepat Menghadap Kiblat'
-              : `Putar ${Math.abs(Math.round(relativeAngle))}° ke ${relativeAngle > 0 ? 'Kanan' : 'Kiri'}`}
+          <div className="flex items-center gap-2.5">
+            <MascotSticker
+              reaction={isAligned ? 'thumbsup' : 'thinking'}
+              size="sm"
+              alt={isAligned ? 'Tepat menghadap Kiblat' : 'Sedang mencari arah Kiblat'}
+            />
+            <div
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                isAligned
+                  ? 'bg-amber-400 text-emerald-950'
+                  : 'border border-amber-400/35 bg-emerald-950/60 text-amber-100'
+              }`}
+            >
+              {isAligned
+                ? 'Tepat Menghadap Kiblat'
+                : `Putar ${Math.abs(Math.round(relativeAngle))}° ke ${relativeAngle > 0 ? 'Kanan' : 'Kiri'}`}
+            </div>
           </div>
         </div>
 

@@ -23,6 +23,14 @@ public class CalendarWidgetProvider extends AppWidgetProvider {
     IslamicWidgetHelper.CalendarInfo info = IslamicWidgetHelper.getTodayCalendarInfo();
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_calendar);
+    String lowerNote = info.note != null ? info.note.toLowerCase(java.util.Locale.ROOT) : "";
+    int stickerRes = R.drawable.reaction_salam;
+    if (lowerNote.contains("hari raya") || lowerNote.contains("idul") || lowerNote.contains("maulid")) {
+      stickerRes = R.drawable.reaction_happy;
+    } else if (lowerNote.contains("puasa") || lowerNote.contains("jumat") || lowerNote.contains("ramadhan")) {
+      stickerRes = R.drawable.reaction_spirit;
+    }
+    views.setImageViewResource(R.id.widget_cal_sticker, stickerRes);
     views.setTextViewText(R.id.widget_cal_hijri_day, info.hijriDayStr);
     views.setTextViewText(R.id.widget_cal_hijri_month, info.hijriMonthShort);
     views.setTextViewText(R.id.widget_cal_hijri_full, info.hijriFormatted);

@@ -36,6 +36,14 @@ public class DailyVerseWidgetProvider extends AppWidgetProvider {
     IslamicWidgetHelper.DailyInspiration item = IslamicWidgetHelper.getTodayInspiration(context);
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_daily_verse);
+    String lowerHeader = item.header != null ? item.header.toLowerCase(java.util.Locale.ROOT) : "";
+    int stickerRes = R.drawable.reaction_quran;
+    if (lowerHeader.contains("doa")) {
+      stickerRes = R.drawable.reaction_doa;
+    } else if (lowerHeader.contains("hadits") || lowerHeader.contains("hadith")) {
+      stickerRes = R.drawable.reaction_grateful;
+    }
+    views.setImageViewResource(R.id.widget_daily_sticker, stickerRes);
     views.setTextViewText(R.id.widget_daily_header, item.header);
     views.setTextViewText(R.id.widget_daily_source, item.source);
     views.setTextViewText(R.id.widget_daily_translation, "\"" + item.translation + "\"");

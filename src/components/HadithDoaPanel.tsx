@@ -6,14 +6,27 @@ import {
   Copy,
   Download,
   Heart,
+  Pause,
+  Play,
   Search,
   Shuffle,
+  SkipBack,
+  SkipForward,
+  Square,
   Volume2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { speakArabicLesson } from '../lib/audioEngine';
+import {
+  pauseStoryNarration,
+  playStoryNarration,
+  resumeStoryNarration,
+  setStoryNarrationRate,
+  stopStoryNarration,
+} from '../lib/storyAudio';
+import { MascotSticker } from './MascotSticker';
 
 export interface HadithBookMeta {
   slug: string;
@@ -194,6 +207,14 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
   const [downloadingBooks, setDownloadingBooks] = useState(false);
   const [downloadNote, setDownloadNote] = useState('');
 
+  // Indonesian translation audio playback state for Hadith (single & continuous across entire list)
+  const [audioState, setAudioState] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [activeAudioHadithId, setActiveAudioHadithId] = useState<string | null>(null);
+  const [audioContinuous, setAudioContinuous] = useState(false);
+  const [audioRate, setAudioRate] = useState<number>(1.0);
+  const audioRunTokenRef = useRef(0);
+  const audioCardRefs = useRef<Record<string, HTMLElement | null>>({});
+
   const bookMemoryCacheRef = useRef<Map<string, HadithEntry[]>>(new Map());
 
   const refreshCachedStatus = useCallback(async () => {
@@ -237,7 +258,19 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     setRandomDoa(null);
     setSearchAllBooks(false);
     setCrossBookResults(null);
+    audioRunTokenRef.current += 1;
+    stopStoryNarration();
+    setAudioState('idle');
+    setActiveAudioHadithId(null);
+    setAudioContinuous(false);
   }, [mode]);
+
+  useEffect(() => {
+    return () => {
+      audioRunTokenRef.current += 1;
+      stopStoryNarration();
+    };
+  }, []);
 
   const loadBookData = useCallback(
     async (book: HadithBookMeta): Promise<HadithEntry[]> => {
@@ -497,6 +530,149 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     }
   };
 
+  const stopHadithAudio = useCallback(() => {
+    audioRunTokenRef.current += 1;
+    stopStoryNarration();
+    setAudioState('idle');
+    setActiveAudioHadithId(null);
+    setAudioContinuous(false);
+  }, []);
+
+  const startHadithTranslationAudio = useCallback(
+    async (startHadith: HadithEntry, continuous: boolean) => {
+      const token = ++audioRunTokenRef.current;
+      stopStoryNarration();
+
+      if (!continuous) {
+        setAudioContinuous(false);
+        setActiveAudioHadithId(startHadith.id);
+        setAudioState('playing');
+        const text = `${startHadith.shortName} nomor ${startHadith.number}. ${startHadith.translation}`;
+        await playStoryNarration(
+          [{ id: startHadith.id, text }],
+          0,
+          audioRate,
+          {
+            onStateChange: (st) => {
+              if (audioRunTokenRef.current === token) setAudioState(st);
+            },
+            onComplete: () => {
+              if (audioRunTokenRef.current === token) {
+                setActiveAudioHadithId(null);
+                setAudioState('idle');
+              }
+            },
+          },
+        );
+        if (audioRunTokenRef.current === token) {
+          setActiveAudioHadithId(null);
+          setAudioState('idle');
+        }
+        return;
+      }
+
+      const startIdx = Math.max(
+        0,
+        filteredItems.findIndex((item) => item.id === startHadith.id),
+      );
+      const list = filteredItems as HadithEntry[];
+      if (list.length === 0) return;
+
+      setAudioContinuous(true);
+      setAudioState('playing');
+
+      for (let i = startIdx; i < list.length; i += 1) {
+        if (audioRunTokenRef.current !== token) return;
+        const entry = list[i];
+        const targetPage = Math.floor(i / PAGE_SIZE) + 1;
+        setPage(targetPage);
+        setActiveAudioHadithId(entry.id);
+
+        window.setTimeout(() => {
+          if (audioRunTokenRef.current !== token) return;
+          const el = audioCardRefs.current[entry.id];
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 120);
+
+        const spokenText = `${entry.shortName} nomor ${entry.number}. ${entry.translation}`;
+        const ok = await playStoryNarration(
+          [{ id: entry.id, text: spokenText }],
+          0,
+          audioRate,
+          {
+            onStateChange: (st) => {
+              if (audioRunTokenRef.current === token && st !== 'idle') {
+                setAudioState(st);
+              }
+            },
+          },
+        );
+
+        if (audioRunTokenRef.current !== token) return;
+        if (!ok) {
+          setAudioState('idle');
+          setActiveAudioHadithId(null);
+          setAudioContinuous(false);
+          return;
+        }
+      }
+
+      if (audioRunTokenRef.current === token) {
+        setAudioState('idle');
+        setActiveAudioHadithId(null);
+        setAudioContinuous(false);
+      }
+    },
+    [audioRate, filteredItems],
+  );
+
+  const handleTogglePlayPauseAudio = useCallback(() => {
+    if (audioState === 'playing') {
+      pauseStoryNarration();
+      setAudioState('paused');
+    } else if (audioState === 'paused') {
+      resumeStoryNarration();
+      setAudioState('playing');
+    } else if (mode === 'hadith' && visibleItems.length > 0) {
+      void startHadithTranslationAudio(visibleItems[0] as HadithEntry, true);
+    }
+  }, [audioState, mode, startHadithTranslationAudio, visibleItems]);
+
+  const handleStepAudioHadith = useCallback(
+    (delta: -1 | 1) => {
+      if (mode !== 'hadith') return;
+      const list = filteredItems as HadithEntry[];
+      if (list.length === 0) return;
+      const currentIdx = activeAudioHadithId
+        ? list.findIndex((item) => item.id === activeAudioHadithId)
+        : (safePage - 1) * PAGE_SIZE;
+      const nextIdx = Math.max(0, Math.min(list.length - 1, currentIdx + delta));
+      void startHadithTranslationAudio(list[nextIdx], true);
+    },
+    [activeAudioHadithId, filteredItems, mode, safePage, startHadithTranslationAudio],
+  );
+
+  const handleCycleAudioRate = useCallback(() => {
+    setAudioRate((prev) => {
+      const next = prev === 1 ? 1.2 : prev === 1.2 ? 0.85 : 1;
+      setStoryNarrationRate(next);
+      return next;
+    });
+  }, []);
+
+  const activeAudioHadith = useMemo(() => {
+    if (!activeAudioHadithId || mode !== 'hadith') return null;
+    if (randomHadith && randomHadith.id === activeAudioHadithId) return randomHadith;
+    return (filteredItems as HadithEntry[]).find((h) => h.id === activeAudioHadithId) || null;
+  }, [activeAudioHadithId, filteredItems, mode, randomHadith]);
+
+  const activeAudioIndex = useMemo(() => {
+    if (!activeAudioHadithId || mode !== 'hadith') return -1;
+    return (filteredItems as HadithEntry[]).findIndex((h) => h.id === activeAudioHadithId);
+  }, [activeAudioHadithId, filteredItems, mode]);
+
   const totalHadithCount = useMemo(
     () => books.reduce((sum, b) => sum + b.count, 0),
     [books],
@@ -506,12 +682,21 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
 
   const renderHadithCard = (h: HadithEntry, highlight = false) => {
     const isFav = favoritesSet.has(h.id);
+    const isThisAudioActive = activeAudioHadithId === h.id && audioState !== 'idle';
+    const isThisAudioPlaying = activeAudioHadithId === h.id && audioState === 'playing';
     const fullCopyText = `${h.arabic}\n\n"${h.translation}"\n(${h.narrator} · ${h.book})`;
     return (
       <article
         key={`${highlight ? 'rand-' : ''}${h.id}`}
-        className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${
-          highlight ? 'border-amber-500 bg-[#FCF9F0]' : 'border-emerald-900/10 bg-white'
+        ref={(el) => {
+          if (!highlight) audioCardRefs.current[h.id] = el;
+        }}
+        className={`rounded-2xl border p-5 sm:p-6 space-y-4 transition-colors ${
+          isThisAudioActive
+            ? 'border-amber-500 bg-[#FBF6E6] shadow-md ring-1 ring-amber-400/50'
+            : highlight
+              ? 'border-amber-500 bg-[#FCF9F0]'
+              : 'border-emerald-900/10 bg-white'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-900/10 pb-3">
@@ -523,12 +708,44 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
             <span className="text-amber-800 font-medium">{h.author}</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={() => speakArabicLesson(h.arabic)}
+              onClick={() => {
+                if (isThisAudioActive) {
+                  handleTogglePlayPauseAudio();
+                } else {
+                  void startHadithTranslationAudio(h, false);
+                }
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                isThisAudioActive
+                  ? 'border-amber-500 bg-amber-500 text-emerald-950'
+                  : 'border-emerald-900/15 bg-emerald-50 text-emerald-950 hover:bg-emerald-900 hover:text-white'
+              }`}
+              aria-label={isThisAudioPlaying ? 'Jeda audio terjemahan' : 'Putar audio terjemahan'}
+            >
+              {isThisAudioPlaying ? (
+                <>
+                  <Pause className="h-3.5 w-3.5" />
+                  <span>Jeda Arti</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" />
+                  <span>{isThisAudioActive ? 'Lanjut Arti' : 'Dengar Arti'}</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                stopHadithAudio();
+                speakArabicLesson(h.arabic);
+              }}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
               aria-label="Dengar bacaan Arab"
+              title="Dengar bacaan Arab"
             >
               <Volume2 className="h-4 w-4" />
             </button>
@@ -566,7 +783,15 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         >
           {toQuranicSukun(h.arabic)}
         </p>
-        <p className="text-sm text-emerald-950/90 leading-relaxed">{h.translation}</p>
+        <p
+          className={`text-sm leading-relaxed rounded-xl transition-colors ${
+            isThisAudioActive
+              ? 'bg-amber-200/35 px-3 py-2 text-emerald-950 font-medium'
+              : 'text-emerald-950/90'
+          }`}
+        >
+          {h.translation}
+        </p>
       </article>
     );
   };
@@ -644,25 +869,63 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold text-amber-700">
-            {mode === 'hadith'
-              ? 'Kutubut Tis’ah · 9 Kitab Induk Hadits Lengkap'
-              : 'Hisnul Muslim, Al-Qur’an & Sunnah'}
-          </p>
-          <h2 className="mt-1 font-display text-3xl font-bold text-emerald-950">
-            {mode === 'hadith'
-              ? `${totalCount.toLocaleString('id-ID')} Hadits Lengkap`
-              : `${totalCount.toLocaleString('id-ID')} Doa Lengkap`}
-          </h2>
-          <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
-            {mode === 'hadith'
-              ? 'Koleksi penuh 9 kitab hadits (Bukhari, Muslim, Abu Dawud, Tirmidzi, Nasa’i, Ibnu Majah, Muwaththa’ Malik, Musnad Ahmad, & Ad-Darimi) dengan teks Arab, terjemahan Indonesia, & sinkron ke notice acak.'
-              : 'Kumpulan doa harian, doa Al-Qur’an, dzikir pagi & sore, serta doa nabawi lengkap dengan bacaan Arab, Latin, arti Indonesia, dan favorit.'}
-          </p>
+        <div className="flex items-start gap-3.5">
+          <MascotSticker
+            reaction={mode === 'hadith' ? 'grateful' : 'doa'}
+            size="md"
+            className="mt-1"
+          />
+          <div>
+            <p className="text-xs font-semibold text-amber-700">
+              {mode === 'hadith'
+                ? 'Kutubut Tis’ah · 9 Kitab Induk Hadits Lengkap'
+                : 'Hisnul Muslim, Al-Qur’an & Sunnah'}
+            </p>
+            <h2 className="mt-1 font-display text-3xl font-bold text-emerald-950">
+              {mode === 'hadith'
+                ? `${totalCount.toLocaleString('id-ID')} Hadits Lengkap`
+                : `${totalCount.toLocaleString('id-ID')} Doa Lengkap`}
+            </h2>
+            <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
+              {mode === 'hadith'
+                ? 'Koleksi penuh 9 kitab hadits (Bukhari, Muslim, Abu Dawud, Tirmidzi, Nasa’i, Ibnu Majah, Muwaththa’ Malik, Musnad Ahmad, & Ad-Darimi) dengan teks Arab, terjemahan Indonesia, & sinkron ke notice acak.'
+                : 'Kumpulan doa harian, doa Al-Qur’an, dzikir pagi & sore, serta doa nabawi lengkap dengan bacaan Arab, Latin, arti Indonesia, dan favorit.'}
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {mode === 'hadith' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (audioState !== 'idle' && audioContinuous) {
+                  handleTogglePlayPauseAudio();
+                } else if (visibleItems.length > 0) {
+                  void startHadithTranslationAudio(visibleItems[0] as HadithEntry, true);
+                }
+              }}
+              disabled={visibleItems.length === 0 || loading}
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                audioState === 'playing' && audioContinuous
+                  ? 'bg-amber-500 text-emerald-950 hover:bg-amber-400'
+                  : 'bg-[#044E3B] text-amber-100 hover:bg-[#065F46]'
+              }`}
+            >
+              {audioState === 'playing' && audioContinuous ? (
+                <>
+                  <Pause className="h-4 w-4" />
+                  <span>Jeda Audio Arti</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" />
+                  <span>Putar Semua Arti</span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handlePickRandom}
@@ -807,6 +1070,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
                 key={book.slug}
                 type="button"
                 onClick={() => {
+                  stopHadithAudio();
                   setSelectedBookSlug(book.slug);
                   setSearchAllBooks(false);
                   setPage(1);
@@ -885,7 +1149,10 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
       {mode === 'hadith' && randomHadith && (
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
-            <span>Pilihan Hadits Acak — {randomHadith.book}</span>
+            <span className="inline-flex items-center gap-2">
+              <MascotSticker reaction="amazed" size="xs" />
+              <span>Pilihan Hadits Acak — {randomHadith.book}</span>
+            </span>
             <button
               type="button"
               onClick={() => setRandomHadith(null)}
@@ -901,7 +1168,10 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
       {mode === 'doa' && randomDoa && (
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-amber-800">
-            <span>Pilihan Doa Acak — {randomDoa.category}</span>
+            <span className="inline-flex items-center gap-2">
+              <MascotSticker reaction="amazed" size="xs" />
+              <span>Pilihan Doa Acak — {randomDoa.category}</span>
+            </span>
             <button
               type="button"
               onClick={() => setRandomDoa(null)}
@@ -923,16 +1193,20 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
       )}
 
       {errorMsg && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-800">
-          {errorMsg}
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-sm text-red-800">
+          <MascotSticker reaction="sorry" size="md" ring="none" />
+          <p>{errorMsg}</p>
         </div>
       )}
 
       {!loading && !crossSearching && !errorMsg && visibleItems.length === 0 && (
-        <div className="rounded-2xl border border-emerald-900/10 bg-white p-10 text-center text-sm text-emerald-900/65">
-          {onlyFavorites
-            ? `Belum ada ${mode === 'hadith' ? `hadits favorit` : 'doa favorit'} yang ditandai.`
-            : `Tidak ditemukan ${mode === 'hadith' ? 'hadits' : 'doa'} yang sesuai dengan pencarian Anda.`}
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-900/10 bg-white p-10 text-center text-sm text-emerald-900/65">
+          <MascotSticker reaction="sorry" size="md" />
+          <p>
+            {onlyFavorites
+              ? `Belum ada ${mode === 'hadith' ? `hadits favorit` : 'doa favorit'} yang ditandai.`
+              : `Tidak ditemukan ${mode === 'hadith' ? 'hadits' : 'doa'} yang sesuai dengan pencarian Anda.`}
+          </p>
         </div>
       )}
 
@@ -967,6 +1241,82 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
           >
             Berikutnya
           </button>
+        </div>
+      )}
+      {/* Floating Sticky Audio Translation Bar for Hadith */}
+      {mode === 'hadith' && audioState !== 'idle' && activeAudioHadith && (
+        <div className="fixed bottom-20 left-3 right-3 z-40 mx-auto max-w-3xl rounded-2xl border border-amber-400/50 bg-[#022C22]/95 px-4 py-3 text-white shadow-2xl backdrop-blur-md lg:bottom-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-amber-300 truncate">
+                Audio Terjemahan {audioContinuous ? 'Berurutan' : 'Hadits'} ·{' '}
+                {activeAudioHadith.narrator}
+                {activeAudioIndex >= 0
+                  ? ` (${activeAudioIndex + 1}/${filteredItems.length.toLocaleString('id-ID')})`
+                  : ''}
+              </p>
+              <p className="text-xs text-emerald-100/90 truncate mt-0.5">
+                {activeAudioHadith.translation}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {audioContinuous && (
+                <button
+                  type="button"
+                  onClick={() => handleStepAudioHadith(-1)}
+                  disabled={activeAudioIndex <= 0}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-400/25 bg-emerald-950/70 text-amber-100 hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
+                  aria-label="Hadits sebelumnya"
+                >
+                  <SkipBack className="h-4 w-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleTogglePlayPauseAudio}
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500 text-emerald-950 hover:bg-amber-400 cursor-pointer"
+                aria-label={audioState === 'playing' ? 'Jeda audio' : 'Lanjutkan audio'}
+              >
+                {audioState === 'playing' ? (
+                  <Pause className="h-4 w-4" />
+                ) : (
+                  <Play className="h-4 w-4" />
+                )}
+              </button>
+
+              {audioContinuous && (
+                <button
+                  type="button"
+                  onClick={() => handleStepAudioHadith(1)}
+                  disabled={activeAudioIndex < 0 || activeAudioIndex >= filteredItems.length - 1}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-400/25 bg-emerald-950/70 text-amber-100 hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
+                  aria-label="Hadits berikutnya"
+                >
+                  <SkipForward className="h-4 w-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCycleAudioRate}
+                className="flex h-9 items-center justify-center rounded-lg border border-emerald-400/25 bg-emerald-950/70 px-2.5 font-mono text-xs font-semibold text-amber-200 hover:bg-emerald-800 cursor-pointer"
+                aria-label="Ubah kecepatan suara"
+              >
+                {audioRate}x
+              </button>
+
+              <button
+                type="button"
+                onClick={stopHadithAudio}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-400/30 bg-red-950/50 text-red-200 hover:bg-red-900/70 cursor-pointer"
+                aria-label="Hentikan audio"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -4,6 +4,8 @@ import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import type { CityOption } from '../data/cities';
 import {
   getRandomHadithNoticeSample,
+  pickReactionForNotice,
+  type MascotReactionName,
   type ReminderSettings,
 } from './notifications';
 
@@ -116,7 +118,11 @@ function nextImmediateId(): number {
 export async function sendImmediateNativeNotification(
   title: string,
   body: string,
-  options?: { channel?: 'adzan' | 'reminder'; silent?: boolean },
+  options?: {
+    channel?: 'adzan' | 'reminder';
+    silent?: boolean;
+    reaction?: MascotReactionName;
+  },
 ): Promise<boolean> {
   if (!isNativeMobileApp()) return false;
   try {
@@ -128,6 +134,11 @@ export async function sendImmediateNativeNotification(
     const useAdzanSound = options?.channel === 'adzan' && !options?.silent;
     const channelId = useAdzanSound ? ADZAN_CHANNEL_ID : REMINDER_CHANNEL_ID;
     const cleanBody = body.replace(/\s+/g, ' ').trim();
+    const reaction = pickReactionForNotice(
+      title,
+      undefined,
+      options?.reaction || (options?.channel === 'adzan' ? 'adzan' : undefined),
+    );
 
     const payload: LocalNotificationSchema = {
       id: nextImmediateId(),
@@ -136,6 +147,7 @@ export async function sendImmediateNativeNotification(
       largeBody: cleanBody.slice(0, 500),
       channelId,
       smallIcon: 'ic_stat_adzan',
+      largeIcon: `reaction_${reaction}`,
       iconColor: '#044E3B',
       ...(useAdzanSound ? { sound: 'adzan_alarm.mp3' } : {}),
       schedule: { at: new Date(Date.now() + 400), allowWhileIdle: true },
@@ -230,6 +242,7 @@ export async function syncNativeAdzanSchedule(
               largeBody: `${adzanBody} Ketuk untuk membuka jadwal sholat Luthfi Hijrah.`,
               channelId: ADZAN_CHANNEL_ID,
               smallIcon: 'ic_stat_adzan',
+              largeIcon: 'reaction_adzan',
               iconColor: '#044E3B',
               sound: 'adzan_alarm.mp3',
               schedule: { at: p.at, allowWhileIdle: true },
@@ -245,36 +258,47 @@ export async function syncNativeAdzanSchedule(
       const morningHadith = reminders.hadithPagi ? await getRandomHadithNoticeSample() : null;
       const nightHadith = reminders.hadithMalam ? await getRandomHadithNoticeSample() : null;
 
-      const dailyReminders = [
+      const dailyReminders: Array<{
+        enabled: boolean;
+        hhmm: string;
+        title: string;
+        body: string;
+        reaction: MascotReactionName;
+      }> = [
         {
           enabled: reminders.quranSubuh,
           hhmm: reminders.quranSubuhTime,
           title: "Tilawah Al-Qur'an Ba'da Subuh",
           body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh.",
+          reaction: 'quran',
         },
         {
           enabled: reminders.quranMaghrib,
           hhmm: reminders.quranMaghribTime,
           title: "Tilawah Al-Qur'an Ba'da Maghrib",
           body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib.",
+          reaction: 'quran',
         },
         {
           enabled: reminders.mengajiHarian,
           hhmm: reminders.mengajiHarianTime,
           title: 'Mengaji Harian — Luthfi Hijrah',
           body: 'Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid.',
+          reaction: 'quran',
         },
         {
           enabled: reminders.doaPagi,
           hhmm: reminders.doaPagiTime,
           title: 'Dzikir & Doa Pagi',
           body: 'Awali pagi Anda dengan dzikir dan doa perlindungan.',
+          reaction: 'doa',
         },
         {
           enabled: reminders.doaSore,
           hhmm: reminders.doaSoreTime,
           title: 'Dzikir & Doa Sore',
           body: 'Jangan lewatkan dzikir dan doa petang hari ini.',
+          reaction: 'tasbih',
         },
         ...(morningHadith
           ? [
@@ -283,6 +307,7 @@ export async function syncNativeAdzanSchedule(
                 hhmm: reminders.hadithPagiTime,
                 title: `Hadits Pagi — ${morningHadith.narrator}`,
                 body: `"${morningHadith.translation.slice(0, 175)}" (${morningHadith.book})`,
+                reaction: 'grateful' as MascotReactionName,
               },
             ]
           : []),
@@ -293,6 +318,7 @@ export async function syncNativeAdzanSchedule(
                 hhmm: reminders.hadithMalamTime,
                 title: `Hadits Malam — ${nightHadith.narrator}`,
                 body: `"${nightHadith.translation.slice(0, 175)}" (${nightHadith.book})`,
+                reaction: 'amazed' as MascotReactionName,
               },
             ]
           : []),
@@ -309,6 +335,7 @@ export async function syncNativeAdzanSchedule(
             largeBody: item.body,
             channelId: REMINDER_CHANNEL_ID,
             smallIcon: 'ic_stat_adzan',
+            largeIcon: `reaction_${item.reaction}`,
             iconColor: '#044E3B',
             schedule: { at, allowWhileIdle: true },
             foreground: true,

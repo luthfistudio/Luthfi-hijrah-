@@ -3,6 +3,7 @@ import { RotateCcw, Sparkles, Volume2, VolumeX, Vibrate } from 'lucide-react';
 import { TASBIH_DZIKIR_LIST, type TasbihDzikir } from '../data/tasbihData';
 import { playTasbihTick, speakArabicLesson } from '../lib/audioEngine';
 import { toQuranicSukun } from '../lib/arabicFormat';
+import { MascotSticker } from './MascotSticker';
 
 const TASBIH_STATE_KEY = 'luthfi_hijrah_tasbih_state';
 
@@ -135,11 +136,14 @@ export const TasbihPanel: React.FC = () => {
               teks Arab, latin, arti Indonesia, dan pemutar suara pelafalan.
             </p>
           </div>
-          <div className="rounded-2xl border border-amber-400/30 bg-[#02241B]/80 px-5 py-3.5 text-left md:text-right shrink-0">
-            <p className="text-[11px] text-amber-200/80">Total Dzikir Tercatat</p>
-            <p className="font-mono text-2xl font-bold tabular-nums text-amber-300">
-              {state.totalLifetime.toLocaleString('id-ID')}
-            </p>
+          <div className="flex items-center gap-3 shrink-0">
+            <MascotSticker reaction="tasbih" size="lg" alt="Reaksi berdzikir dengan tasbih" />
+            <div className="rounded-2xl border border-amber-400/30 bg-[#02241B]/80 px-5 py-3.5 text-left md:text-right shrink-0">
+              <p className="text-[11px] text-amber-200/80">Total Dzikir Tercatat</p>
+              <p className="font-mono text-2xl font-bold tabular-nums text-amber-300">
+                {state.totalLifetime.toLocaleString('id-ID')}
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -285,11 +289,43 @@ export const TasbihPanel: React.FC = () => {
 
         {/* Right: Ergonomic Thumb-Friendly Tasbih Bead Counter */}
         <div className="lg:col-span-5 flex flex-col items-center justify-center rounded-2xl border border-emerald-900/15 bg-[#033A2C] p-6 sm:p-8 text-white">
-          <p className="text-xs font-medium text-amber-200/85">
-            {justCompleted ? 'Alhamdulillah, target hitungan tercapai!' : 'Ketuk Tombol Tasbih'}
-          </p>
+          <div className="flex items-center gap-2.5">
+            <MascotSticker
+              reaction={justCompleted ? 'happy' : 'tasbih'}
+              size="sm"
+              alt={justCompleted ? 'Alhamdulillah target tercapai' : 'Sedang berdzikir'}
+            />
+            <p className="text-xs font-medium text-amber-200/85">
+              {justCompleted ? 'Alhamdulillah, target hitungan tercapai!' : 'Ketuk Tombol Tasbih'}
+            </p>
+          </div>
 
-          <div className="relative my-6 flex h-56 w-56 items-center justify-center">
+          {/* Bagan Bacaan Arab & Latin Dzikir Terpilih */}
+          <div className="mt-4 w-full rounded-2xl border border-amber-400/30 bg-[#02241B]/80 px-4 py-3.5 text-center space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-amber-200/85">
+              <span className="font-semibold truncate">{activeDzikir.title}</span>
+              <button
+                type="button"
+                onClick={() => speakArabicLesson(activeDzikir.arabic, activeDzikir.latin)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-amber-300/30 bg-emerald-950/70 text-amber-200 hover:bg-emerald-800 transition-colors shrink-0 cursor-pointer"
+                aria-label={`Dengarkan bacaan ${activeDzikir.title}`}
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p
+              dir="rtl"
+              lang="ar"
+              className="font-arabic text-2xl sm:text-3xl text-amber-100 leading-[2.2] py-0.5"
+            >
+              {toQuranicSukun(activeDzikir.arabic)}
+            </p>
+            <p className="text-xs sm:text-sm font-medium text-emerald-100/90 leading-snug">
+              {activeDzikir.latin}
+            </p>
+          </div>
+
+          <div className="relative my-5 flex h-56 w-56 items-center justify-center">
             <svg viewBox="0 0 220 220" className="h-full w-full -rotate-90" aria-hidden="true">
               <circle
                 cx="110"

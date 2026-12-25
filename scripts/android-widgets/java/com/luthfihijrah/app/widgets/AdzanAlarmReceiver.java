@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
@@ -160,6 +161,12 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
           .setContentIntent(pi)
           .setAutoCancel(true)
           .setCategory(Notification.CATEGORY_ALARM);
+
+      try {
+        builder.setLargeIcon(
+            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.reaction_adzan));
+      } catch (Exception ignored) {
+      }
 
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         builder.setSound(soundUri);

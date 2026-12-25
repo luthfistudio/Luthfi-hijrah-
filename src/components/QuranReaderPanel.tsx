@@ -41,6 +41,7 @@ import {
   seedCoreSurahsOffline,
   type QuranAyah,
 } from '../lib/offlineQuran';
+import { MascotSticker } from './MascotSticker';
 
 const QURAN_QARI_OPTIONS = [
   { id: '05', name: 'Misyari Rasyid Al-Afasi', slug: 'Misyari-Rasyid-Al-Afasi' },
@@ -1766,15 +1767,18 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
       {/* Banner with Last Read & Offline Download */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-stretch">
         <div className="lg:col-span-8 rounded-3xl border border-emerald-900/15 bg-[#033A2C] text-white p-6 sm:p-8 flex flex-col justify-between space-y-5">
-          <div>
-            <p className="text-xs font-medium text-amber-300">Mushaf Digital · 114 Surah</p>
-            <h2 className="mt-1 font-display text-3xl sm:text-4xl font-bold text-white">
-              Al-Qur&apos;an Al-Karim
-            </h2>
-            <p className="mt-2 text-sm text-emerald-100/85 max-w-xl leading-relaxed">
-              Tampilan Mushaf lengkap semua ayat dengan sukun Al-Qur&apos;an, pilihan bacaan Latin
-              Indonesia &amp; terjemahan, mode lanskap lebar, serta penyimpanan offline 114 surah.
-            </p>
+          <div className="flex items-start gap-4">
+            <MascotSticker reaction="quran" size="lg" alt="Reaksi mengaji Al-Qur'an" className="hidden sm:inline-flex" />
+            <div>
+              <p className="text-xs font-medium text-amber-300">Mushaf Digital · 114 Surah</p>
+              <h2 className="mt-1 font-display text-3xl sm:text-4xl font-bold text-white">
+                Al-Qur&apos;an Al-Karim
+              </h2>
+              <p className="mt-2 text-sm text-emerald-100/85 max-w-xl leading-relaxed">
+                Tampilan Mushaf lengkap semua ayat dengan sukun Al-Qur&apos;an, pilihan bacaan Latin
+                Indonesia &amp; terjemahan, mode lanskap lebar, serta penyimpanan offline 114 surah.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-amber-400/35 bg-emerald-950/65 p-4">

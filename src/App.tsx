@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import {
   Bell,
+  BookMarked,
   BookOpen,
   CalendarDays,
   Compass,
@@ -18,6 +19,7 @@ import { AuthGate } from './components/AuthGate';
 import { AuthModal } from './components/AuthModal';
 import { HadithDoaPanel } from './components/HadithDoaPanel';
 import { HijriCalendarPanel } from './components/HijriCalendarPanel';
+import { KisahNabiPanel } from './components/KisahNabiPanel';
 import { MengajiPanel } from './components/MengajiPanel';
 import { OwnerPanel } from './components/OwnerPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -61,7 +63,7 @@ import {
 } from './lib/notifications';
 import { backgroundAutoCacheAllSurahs, getSurahOffline } from './lib/offlineQuran';
 
-type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'hadits' | 'doa' | 'owner';
+type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'nabi' | 'hadits' | 'doa' | 'owner';
 type IbadahSubTool = 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat';
 
 const CITY_STORAGE_KEY = 'luthfi_hijrah_city';
@@ -662,6 +664,7 @@ export default function App() {
     { id: 'quran', label: "Al-Qur'an" },
     { id: 'mengaji', label: 'Iqro & Mengaji' },
     { id: 'ibadah', label: 'Ibadah' },
+    { id: 'nabi', label: '25 Nabi' },
     { id: 'hadits', label: 'Hadits' },
     { id: 'doa', label: 'Doa' },
   ];
@@ -899,6 +902,8 @@ export default function App() {
           </div>
         )}
 
+        {section === 'nabi' && <KisahNabiPanel />}
+
         {section === 'hadits' && <HadithDoaPanel mode="hadith" />}
 
         {section === 'doa' && <HadithDoaPanel mode="doa" />}
@@ -915,10 +920,10 @@ export default function App() {
         </p>
       </footer>
 
-      {/* Mobile Fixed Bottom 6-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode) */}
+      {/* Mobile Fixed Bottom 7-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode) */}
       <nav
         aria-label="Navigasi utama ponsel"
-        className={`fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-6 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden ${
+        className={`fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-7 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden ${
           isCompactLandscape && section === 'quran' ? 'hidden' : ''
         }`}
       >
@@ -928,6 +933,7 @@ export default function App() {
             { id: 'quran', label: "Qur'an", icon: BookOpen },
             { id: 'mengaji', label: 'Iqro', icon: GraduationCap },
             { id: 'ibadah', label: 'Ibadah', icon: HandHeart },
+            { id: 'nabi', label: 'Nabi', icon: BookMarked },
             { id: 'hadits', label: 'Hadits', icon: ScrollText },
             { id: 'doa', label: 'Doa', icon: HeartHandshake },
           ] as const

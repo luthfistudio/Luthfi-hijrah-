@@ -13,6 +13,17 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <ImageView
+            android:id="@+id/widget_daily_sticker"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_sticker_bg"
+            android:contentDescription="Stiker reaksi Ayat/Hadits/Doa Harian"
+            android:padding="2dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/reaction_quran" />
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"

@@ -8,6 +8,7 @@ import {
 } from '../data/mengajiData';
 import { speakArabicLesson } from '../lib/audioEngine';
 import { toQuranicSukun } from '../lib/arabicFormat';
+import { MascotSticker } from './MascotSticker';
 
 type MengajiTab = 'iqra' | 'hijaiyah' | 'tajwid';
 type HarakatMode = 'asli' | 'fathah' | 'kasrah' | 'dhammah' | 'fathatain' | 'kasratain' | 'dhammatain';
@@ -85,17 +86,20 @@ export const MengajiPanel: React.FC = () => {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold text-amber-700">
-            Belajar Mengaji · Progres {completedCount}/{totalChapters} Bab Iqra
-          </p>
-          <h2 className="mt-1 font-display text-3xl font-bold text-emerald-950">
-            Iqro Jilid 1–6, Hijaiyah &amp; Tajwid
-          </h2>
-          <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
-            Kurikulum mengaji lengkap dari pengenalan huruf tunggal hingga lancar membaca ayat
-            Al-Qur&apos;an bertajwid, dilengkapi jarak baris lapang dan suara pelafalan.
-          </p>
+        <div className="flex items-start gap-3.5">
+          <MascotSticker reaction="quran" size="md" alt="Reaksi belajar mengaji" className="mt-1" />
+          <div>
+            <p className="text-xs font-semibold text-amber-700">
+              Belajar Mengaji · Progres {completedCount}/{totalChapters} Bab Iqra
+            </p>
+            <h2 className="mt-1 font-display text-3xl font-bold text-emerald-950">
+              Iqro Jilid 1–6, Hijaiyah &amp; Tajwid
+            </h2>
+            <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
+              Kurikulum mengaji lengkap dari pengenalan huruf tunggal hingga lancar membaca ayat
+              Al-Qur&apos;an bertajwid, dilengkapi jarak baris lapang dan suara pelafalan.
+            </p>
+          </div>
         </div>
 
         {/* Sub-navigation Tabs */}

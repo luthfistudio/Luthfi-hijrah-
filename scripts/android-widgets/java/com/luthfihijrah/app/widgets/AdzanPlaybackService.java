@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.content.res.AssetFileDescriptor;
+import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -159,6 +160,12 @@ public class AdzanPlaybackService extends Service {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setCategory(Notification.CATEGORY_ALARM);
+
+    try {
+      builder.setLargeIcon(
+          BitmapFactory.decodeResource(getResources(), R.drawable.reaction_adzan));
+    } catch (Exception ignored) {
+    }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       builder.setVisibility(Notification.VISIBILITY_PUBLIC);

@@ -5,6 +5,43 @@ import {
   sendImmediateNativeNotification,
 } from './nativeAdzanScheduler';
 
+export type MascotReactionName =
+  | 'adzan'
+  | 'salam'
+  | 'happy'
+  | 'thumbsup'
+  | 'doa'
+  | 'quran'
+  | 'tasbih'
+  | 'grateful'
+  | 'sorry'
+  | 'thinking'
+  | 'amazed'
+  | 'spirit';
+
+export function pickReactionForNotice(
+  title: string,
+  tag?: string,
+  explicit?: MascotReactionName,
+): MascotReactionName {
+  if (explicit) return explicit;
+  const hay = `${title} ${tag || ''}`.toLowerCase();
+  if (hay.includes('adzan') || hay.includes('sholat') || hay.includes('shalat')) return 'adzan';
+  if (hay.includes('tilawah') || hay.includes('quran') || hay.includes("qur'an") || hay.includes('mengaji')) {
+    return 'quran';
+  }
+  if (hay.includes('tasbih') || hay.includes('dzikir')) return 'tasbih';
+  if (hay.includes('doa')) return 'doa';
+  if (hay.includes('hadits malam') || hay.includes('hadith-malam')) return 'amazed';
+  if (hay.includes('hadits') || hay.includes('hadith')) return 'grateful';
+  if (hay.includes('kisah') || hay.includes('nabi')) return 'quran';
+  if (hay.includes('kiblat') || hay.includes('qibla')) return 'thinking';
+  if (hay.includes('puasa') || hay.includes('semangat') || hay.includes('jumat')) return 'spirit';
+  if (hay.includes('berhasil') || hay.includes('selesai')) return 'thumbsup';
+  if (hay.includes('target')) return 'happy';
+  return 'salam';
+}
+
 export interface ReminderSettings {
   adzanAlert: boolean;
   quranSubuh: boolean;
@@ -208,6 +245,7 @@ export async function dispatchRandomHadithNotification(
     title,
     body,
     tag || `luthfi-hijrah-hadith-${slot.toLowerCase()}`,
+    { reaction: slot === 'Pagi' ? 'grateful' : 'amazed' },
   );
   return { sent, title, body };
 }
@@ -237,17 +275,29 @@ export async function dispatchIslamicNotification(
   title: string,
   body: string,
   tag?: string,
-  options?: { silent?: boolean; channel?: 'adzan' | 'reminder' },
+  options?: {
+    silent?: boolean;
+    channel?: 'adzan' | 'reminder';
+    reaction?: MascotReactionName;
+  },
 ): Promise<boolean> {
   if (!options?.silent) {
     playSoftReminderChime();
   }
+
+  const reaction = pickReactionForNotice(
+    title,
+    tag,
+    options?.reaction || (options?.channel === 'adzan' ? 'adzan' : undefined),
+  );
+  const iconUrl = `/images/reactions/reaction_${reaction}.png`;
 
   // Inside native Android APK (where Web Service Worker is stripped), post a real Android status-bar/heads-up notification
   if (isNativeMobileApp()) {
     return sendImmediateNativeNotification(title, body, {
       channel: options?.channel || 'reminder',
       silent: options?.silent,
+      reaction,
     });
   }
 
@@ -264,7 +314,7 @@ export async function dispatchIslamicNotification(
       if (reg) {
         await reg.showNotification(title, {
           body,
-          icon: '/pwa-192x192.png',
+          icon: iconUrl,
           badge: '/pwa-192x192.png',
           tag: tag || 'luthfi-hijrah-reminder',
           renotify: true,
@@ -275,7 +325,7 @@ export async function dispatchIslamicNotification(
     }
     new Notification(title, {
       body,
-      icon: '/pwa-192x192.png',
+      icon: iconUrl,
       tag: tag || 'luthfi-hijrah-reminder',
     });
     return true;

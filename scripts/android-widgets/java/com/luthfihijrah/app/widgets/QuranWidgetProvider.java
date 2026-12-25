@@ -44,6 +44,7 @@ public class QuranWidgetProvider extends AppWidgetProvider {
     IslamicWidgetHelper.QuranLastRead last = IslamicWidgetHelper.getSavedQuranLastRead(context);
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quran);
+    views.setImageViewResource(R.id.widget_quran_sticker, R.drawable.reaction_quran);
     views.setTextViewText(R.id.widget_quran_header, "Luthfi Hijrah · Al-Qur'an");
     views.setTextViewText(
         R.id.widget_quran_surah,

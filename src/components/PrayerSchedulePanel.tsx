@@ -23,6 +23,7 @@ import { formatIndonesianFullDate, getHijriDate } from '../lib/hijriCalendar';
 import type { ReminderSettings } from '../lib/notifications';
 import { HijriCalendarPanel } from './HijriCalendarPanel';
 import { HomeWidgetsBoard } from './HomeWidgetsBoard';
+import { MascotSticker } from './MascotSticker';
 import { ReminderSettingsPanel } from './ReminderSettingsPanel';
 
 export type BerandaSubView = 'utama' | 'widget' | 'kalender' | 'pengingat';
@@ -295,10 +296,13 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
         className="rounded-2xl border border-amber-500/30 bg-white p-5 space-y-3.5"
       >
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <BookMarked className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-3">
+            <MascotSticker reaction="grateful" size="sm" alt="Reaksi bersyukur dan berdoa" />
             <div>
-              <p className="text-xs font-medium text-emerald-900/65">{activeDalil.source}</p>
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-900/65">
+                <BookMarked className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                <span>{activeDalil.source}</span>
+              </p>
               <h2 className="font-display text-lg sm:text-xl font-bold text-emerald-950">
                 {activeDalil.title}
               </h2>
@@ -370,9 +374,12 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
               <span className="font-semibold text-amber-300">{todayHijri.formatted}</span>
             </div>
 
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-white leading-tight [text-wrap:balance]">
-              Jadwal Sholat &amp; Adzan Harian
-            </h2>
+            <div className="flex items-center gap-3.5">
+              <MascotSticker reaction="adzan" size="md" alt="Reaksi panggilan Adzan" />
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-white leading-tight [text-wrap:balance]">
+                Jadwal Sholat &amp; Adzan Harian
+              </h2>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button

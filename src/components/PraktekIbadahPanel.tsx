@@ -10,6 +10,8 @@ import {
 } from '../data/ibadahPracticeData';
 import { speakArabicLesson } from '../lib/audioEngine';
 import { toQuranicSukun } from '../lib/arabicFormat';
+import { PracticeIllustration } from './PracticeIllustrations';
+import { MascotSticker } from './MascotSticker';
 
 type PracticeTab = 'wudhu' | 'wajib' | 'sunnah' | 'mayit';
 
@@ -86,7 +88,12 @@ export const PraktekIbadahPanel: React.FC = () => {
               )}
             </div>
 
-            <p className="mt-3 text-sm text-emerald-950/85 leading-relaxed">{s.instruction}</p>
+            <div className="mt-4 flex flex-col sm:flex-row gap-4 items-start">
+              {(prefix === 'wudhu' || prefix === 'wajib') && (
+                <PracticeIllustration kind={prefix} step={s.step} />
+              )}
+              <div className="min-w-0 flex-1 space-y-3 w-full">
+                <p className="text-sm text-emerald-950/85 leading-relaxed">{s.instruction}</p>
 
             {s.arabic && (
               <div className="mt-4 rounded-xl border border-amber-500/20 bg-[#FBF9F2] p-4 space-y-2.5">
@@ -109,6 +116,8 @@ export const PraktekIbadahPanel: React.FC = () => {
                 )}
               </div>
             )}
+              </div>
+            </div>
           </div>
         );
       })}
@@ -119,16 +128,21 @@ export const PraktekIbadahPanel: React.FC = () => {
     <div className="space-y-8">
       {/* Header Banner */}
       <div className="rounded-3xl border border-emerald-900/15 bg-gradient-to-br from-[#022C22] via-[#044E3B] to-[#033A2C] p-6 sm:p-8 text-white">
-        <p className="text-xs font-medium text-amber-300">
-          Panduan Ibadah Praktis · Tata Cara &amp; Bacaan Lengkap
-        </p>
-        <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold leading-tight [text-wrap:balance]">
-          Praktek Wudhu, Sholat Wajib, Sunnah &amp; Jenazah
-        </h2>
-        <p className="mt-2 text-sm text-emerald-100/85 max-w-2xl leading-relaxed">
-          Ikuti langkah praktek bersuci dan sholat secara berurutan lengkap dengan teks Arab,
-          transliterasi Latin, terjemahan bahasa Indonesia, serta pemutar suara bacaan.
-        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <MascotSticker reaction="spirit" size="lg" alt="Semangat belajar wudhu dan sholat" />
+          <div>
+            <p className="text-xs font-medium text-amber-300">
+              Panduan Ibadah Praktis · Tata Cara &amp; Bacaan Lengkap
+            </p>
+            <h2 className="mt-1.5 font-display text-3xl sm:text-4xl font-bold leading-tight [text-wrap:balance]">
+              Praktek Wudhu, Sholat Wajib, Sunnah &amp; Jenazah
+            </h2>
+            <p className="mt-2 text-sm text-emerald-100/85 max-w-2xl leading-relaxed">
+              Ikuti langkah praktek bersuci dan sholat secara berurutan lengkap dengan teks Arab,
+              transliterasi Latin, terjemahan bahasa Indonesia, serta pemutar suara bacaan.
+            </p>
+          </div>
+        </div>
 
         {/* 4 Category Switcher */}
         <div
@@ -374,6 +388,7 @@ export const PraktekIbadahPanel: React.FC = () => {
             <p className="rounded-xl border border-amber-500/25 bg-amber-50/70 p-4 text-xs sm:text-sm text-emerald-950 leading-relaxed">
               {SHOLAT_MAYIT_GUIDE.positionNote}
             </p>
+            <PracticeIllustration kind="mayit-position" />
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {[SHOLAT_MAYIT_GUIDE.niatLaki, SHOLAT_MAYIT_GUIDE.niatPerempuan].map((niat) => (

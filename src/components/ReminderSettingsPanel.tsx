@@ -13,6 +13,7 @@ import {
   requestBrowserNotificationPermission,
   type ReminderSettings,
 } from '../lib/notifications';
+import { MascotSticker, type MascotReaction } from './MascotSticker';
 
 interface ReminderSettingsPanelProps {
   settings: ReminderSettings;
@@ -151,6 +152,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     title: string;
     desc: string;
     sampleBody: string;
+    reaction: MascotReaction;
   }> = [
     {
       key: 'quranSubuh',
@@ -158,6 +160,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       title: "Baca Al-Qur'an Ba'da Subuh",
       desc: 'Pengingat tilawah Al-Qur’an di waktu fajar yang penuh keberkahan.',
       sampleBody: "Waktunya tilawah Al-Qur'an Ba'da Subuh bersama Luthfi Hijrah.",
+      reaction: 'quran',
     },
     {
       key: 'quranMaghrib',
@@ -165,6 +168,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       title: "Baca Al-Qur'an Ba'da Maghrib",
       desc: 'Pengingat membaca ayat suci Al-Qur’an antara Maghrib dan Isya.',
       sampleBody: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib Anda.",
+      reaction: 'quran',
     },
     {
       key: 'mengajiHarian',
@@ -172,6 +176,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       title: 'Mengaji Harian (Iqra & Tajwid)',
       desc: 'Pengingat latihan makhraj huruf hijaiyah, Iqra, dan kaidah tajwid.',
       sampleBody: 'Ayo luangkan 10 menit belajar mengaji Iqra & Tajwid hari ini.',
+      reaction: 'spirit',
     },
     {
       key: 'doaPagi',
@@ -179,6 +184,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       title: 'Dzikir & Doa Pagi',
       desc: 'Pengingat membaca doa perlindungan dan dzikir pagi sebelum beraktivitas.',
       sampleBody: 'Awali pagi dengan Dzikir & Doa Pagi agar senantiasa dalam lindungan Allah.',
+      reaction: 'doa',
     },
     {
       key: 'doaSore',
@@ -186,20 +192,24 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       title: 'Dzikir & Doa Sore',
       desc: 'Pengingat membaca dzikir petang dan doa syukur menjelang malam.',
       sampleBody: 'Waktunya Dzikir & Doa Sore untuk ketenangan hati di penghujung hari.',
+      reaction: 'tasbih',
     },
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-emerald-900/15 bg-[#044E3B] p-6 text-white">
-        <div className="space-y-1">
-          <h2 className="font-display text-3xl font-bold text-amber-100">
-            Pengingat Ibadah &amp; Suara Adzan
-          </h2>
-          <p className="text-sm text-emerald-100/80 max-w-xl">
-            Atur suara adzan MP3 &amp; alarm beduk 5 waktu, wilayah jadwal sholat, notifikasi
-            tilawah Subuh &amp; Maghrib, mengaji harian, doa pagi-sore, serta hadits acak.
-          </p>
+        <div className="flex items-center gap-3.5">
+          <MascotSticker reaction="adzan" size="md" alt="Reaksi notifikasi adzan" />
+          <div className="space-y-1">
+            <h2 className="font-display text-3xl font-bold text-amber-100">
+              Pengingat Ibadah &amp; Suara Adzan
+            </h2>
+            <p className="text-sm text-emerald-100/80 max-w-xl">
+              Atur suara adzan MP3 &amp; alarm beduk 5 waktu, wilayah jadwal sholat, notifikasi
+              tilawah Subuh &amp; Maghrib, mengaji harian, doa pagi-sore, serta hadits acak.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -450,11 +460,14 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
 
       {/* Adzan 5 Waktu Notifikasi Card */}
       <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <h3 className="text-base font-bold text-emerald-950">Notifikasi &amp; Suara Adzan (5 Waktu)</h3>
-          <p className="text-xs text-emerald-900/70">
-            Mengirim notice dan memutar beduk + pengantar + suara adzan lengkap saat masuk waktu sholat.
-          </p>
+        <div className="flex items-start gap-3">
+          <MascotSticker reaction="adzan" size="sm" alt="Stiker notifikasi Adzan" />
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-emerald-950">Notifikasi &amp; Suara Adzan (5 Waktu)</h3>
+            <p className="text-xs text-emerald-900/70">
+              Mengirim notice dan memutar beduk + pengantar + suara adzan lengkap saat masuk waktu sholat.
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onTestFullAdzan && (
@@ -498,9 +511,12 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
             className="rounded-2xl border border-emerald-900/10 bg-white p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
-                <p className="mt-1 text-xs text-emerald-900/70 leading-relaxed">{item.desc}</p>
+              <div className="flex items-start gap-3 min-w-0">
+                <MascotSticker reaction={item.reaction} size="sm" />
+                <div>
+                  <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
+                  <p className="mt-1 text-xs text-emerald-900/70 leading-relaxed">{item.desc}</p>
+                </div>
               </div>
               <input
                 type="checkbox"
@@ -558,9 +574,15 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
             className="rounded-2xl border border-amber-500/35 bg-[#FCF9F0] p-5 space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
-                <p className="mt-1 text-xs text-emerald-900/75 leading-relaxed">{item.desc}</p>
+              <div className="flex items-start gap-3 min-w-0">
+                <MascotSticker
+                  reaction={item.slot === 'Pagi' ? 'grateful' : 'amazed'}
+                  size="sm"
+                />
+                <div>
+                  <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
+                  <p className="mt-1 text-xs text-emerald-900/75 leading-relaxed">{item.desc}</p>
+                </div>
               </div>
               <input
                 type="checkbox"

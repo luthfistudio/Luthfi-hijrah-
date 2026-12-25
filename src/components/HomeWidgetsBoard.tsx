@@ -55,6 +55,7 @@ import {
   saveSurahOffline,
   type QuranAyah,
 } from '../lib/offlineQuran';
+import { MascotSticker } from './MascotSticker';
 
 export interface WidgetPrayerEntry {
   key: string;
@@ -632,18 +633,21 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
         {/* Widget 1: Jadwal Adzan */}
         <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-[#033A2C] p-5 text-white">
           <div className="space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-amber-300">
-                  Luthfi Hijrah · Jadwal Adzan · {selectedCity.name}
-                </p>
-                <div className="mt-1 flex items-baseline gap-2.5">
-                  <h3 className="font-display text-2xl font-bold text-white truncate">
-                    {nextPrayerName}
-                  </h3>
-                  <span className="font-mono text-lg font-semibold tabular-nums text-amber-300">
-                    {nextPrayerTimeFormatted}
-                  </span>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <MascotSticker reaction="adzan" size="sm" alt="Reaksi Adzan Luthfi Hijrah" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-amber-300 truncate">
+                    Luthfi Hijrah · Jadwal Adzan · {selectedCity.name}
+                  </p>
+                  <div className="mt-0.5 flex items-baseline gap-2.5">
+                    <h3 className="font-display text-2xl font-bold text-white truncate">
+                      {nextPrayerName}
+                    </h3>
+                    <span className="font-mono text-lg font-semibold tabular-nums text-amber-300">
+                      {nextPrayerTimeFormatted}
+                    </span>
+                  </div>
                 </div>
               </div>
               <div className="text-right shrink-0">
@@ -718,13 +722,26 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 </h3>
                 <p className="text-xs font-medium text-emerald-900/75 mt-0.5">{todayIndo}</p>
               </div>
-              <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-[#044E3B] text-amber-200">
-                <span className="font-mono text-lg font-bold tabular-nums leading-none">
-                  {todayHijri.day}
-                </span>
-                <span className="text-[9px] font-medium leading-tight mt-0.5">
-                  {todayHijri.monthName.slice(0, 4)}
-                </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <MascotSticker
+                  reaction={
+                    todayNotes.some((n) => /raya|idul|maulid/i.test(n.label))
+                      ? 'happy'
+                      : todayNotes.some((n) => /puasa|jumat|ramadhan/i.test(n.label))
+                        ? 'spirit'
+                        : 'salam'
+                  }
+                  size="sm"
+                  alt="Reaksi Kalender Hijriyah"
+                />
+                <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-[#044E3B] text-amber-200">
+                  <span className="font-mono text-lg font-bold tabular-nums leading-none">
+                    {todayHijri.day}
+                  </span>
+                  <span className="text-[9px] font-medium leading-tight mt-0.5">
+                    {todayHijri.monthName.slice(0, 4)}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -772,9 +789,17 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
         <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-white p-5 text-emerald-950">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
-                <ScrollText className="h-4 w-4 text-amber-700" />
-                <span>Luthfi Hijrah · Inspirasi · {dateKey}</span>
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900">
+                <MascotSticker
+                  reaction={
+                    activeKind === 'doa' ? 'doa' : activeKind === 'hadith' ? 'grateful' : 'quran'
+                  }
+                  size="xs"
+                />
+                <div className="flex items-center gap-1.5">
+                  <ScrollText className="h-4 w-4 text-amber-700" />
+                  <span>Luthfi Hijrah · Inspirasi · {dateKey}</span>
+                </div>
               </div>
 
               {/* Functional Segmented Selector */}
@@ -923,13 +948,21 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
               <p className="text-xs text-emerald-900/70 font-mono tabular-nums">
                 Jarak ke Ka&apos;bah: {Math.round(kaabaDistanceKm).toLocaleString('id-ID')} km
               </p>
-              <p className="text-[11px] text-emerald-900/65">
-                {sensorHeading !== null
-                  ? isAligned
-                    ? 'Ponsel tepat menghadap Kiblat'
-                    : `Putar ${Math.abs(Math.round(relativeAngle))}° ke ${relativeAngle > 0 ? 'kanan' : 'kiri'}`
-                  : 'Jarum emas menunjuk arah Ka’bah'}
-              </p>
+              <div className="flex items-center gap-2 pt-0.5">
+                <MascotSticker
+                  reaction={
+                    sensorHeading === null ? 'salam' : isAligned ? 'thumbsup' : 'thinking'
+                  }
+                  size="xs"
+                />
+                <p className="text-[11px] text-emerald-900/65">
+                  {sensorHeading !== null
+                    ? isAligned
+                      ? 'Ponsel tepat menghadap Kiblat'
+                      : `Putar ${Math.abs(Math.round(relativeAngle))}° ke ${relativeAngle > 0 ? 'kanan' : 'kiri'}`
+                    : 'Jarum emas menunjuk arah Ka’bah'}
+                </p>
+              </div>
             </div>
 
             {/* Dual-Layer Live SVG Compass (zero nested-transform arrow glitches) */}
@@ -1027,11 +1060,13 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             <article className="flex flex-col justify-between rounded-2xl border border-amber-500/35 bg-[#033A2C] p-4 sm:p-5 text-white md:col-span-2">
               <div className="space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
-                      <BookOpen className="h-3.5 w-3.5" />
-                      <span>Luthfi Hijrah · Widget Al-Qur&apos;an · Semua Ayat</span>
-                    </p>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <MascotSticker reaction="quran" size="sm" alt="Reaksi mengaji Al-Qur'an" />
+                    <div className="min-w-0">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                        <BookOpen className="h-3.5 w-3.5" />
+                        <span>Luthfi Hijrah · Widget Al-Qur&apos;an · Semua Ayat</span>
+                      </p>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <select
                         aria-label="Pilih Surah di Widget Al-Qur'an"
@@ -1061,6 +1096,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     <p className="mt-1 text-xs text-emerald-100/75">
                       Surah {activeWidgetSurah.number}/114 · {activeWidgetSurah.ayatCount} Ayat ditampilkan penuh · {cachedSurahCount}/114 offline
                     </p>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
