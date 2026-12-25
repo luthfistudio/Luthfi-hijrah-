@@ -527,7 +527,7 @@ export default function App() {
           continue;
         }
         const title = `Waktu Sholat ${p.key} — ${selectedCity.name}`;
-        const body = 'Kita akan mendengarkan suara adzan dari Luthfi Hijrah.';
+        const body = 'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH.';
         const audioReadyInApp = isAudioContextActive();
         // On web/older APK: keep native notification audible unless WebAudio is truly active & not blocked
         const shouldSilenceNotice = !isNativeMobileApp() && autoAdzanEnabled && audioReadyInApp;
@@ -675,9 +675,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8F6] text-[#10211B] pb-20 md:pb-12">
+    <div className="min-h-screen bg-[#F7F8F6] text-[#10211B] pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-12">
       {/* Clean Top Header */}
-      <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           {/* Zone 1: Brand Wordmark */}
           <button
@@ -923,7 +923,7 @@ export default function App() {
       {/* Mobile Fixed Bottom 7-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode) */}
       <nav
         aria-label="Navigasi utama ponsel"
-        className={`fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-7 border-t border-emerald-900/10 bg-white/95 backdrop-blur-md md:hidden ${
+        className={`fixed bottom-0 left-0 right-0 z-40 grid min-h-16 grid-cols-7 border-t border-emerald-900/10 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden ${
           isCompactLandscape && section === 'quran' ? 'hidden' : ''
         }`}
       >

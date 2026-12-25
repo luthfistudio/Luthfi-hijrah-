@@ -686,6 +686,8 @@ async function startServer(): Promise<void> {
   app.get('/api/tts', async (req: Request, res: Response) => {
     try {
       const rawText = typeof req.query.text === 'string' ? req.query.text : '';
+      const rawLang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : 'id';
+      const ttsLang = rawLang === 'ar' || rawLang.startsWith('ar-') ? 'ar' : 'id';
       const clean = rawText
         .replace(/[\u0000-\u001f\u007f]/g, ' ')
         .replace(/\s+/g, ' ')
@@ -695,7 +697,8 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const cached = ttsCache.get(clean);
+      const cacheKey = `${ttsLang}:${clean}`;
+      const cached = ttsCache.get(cacheKey);
       if (cached) {
         res.setHeader('Content-Type', 'audio/mpeg');
         res.setHeader('Cache-Control', 'public, max-age=86400');
@@ -705,7 +708,7 @@ async function startServer(): Promise<void> {
 
       const ttsUrl = new URL('https://translate.googleapis.com/translate_tts');
       ttsUrl.searchParams.set('ie', 'UTF-8');
-      ttsUrl.searchParams.set('tl', 'id');
+      ttsUrl.searchParams.set('tl', ttsLang);
       ttsUrl.searchParams.set('client', 'tw-ob');
       ttsUrl.searchParams.set('q', clean);
 
@@ -735,7 +738,7 @@ async function startServer(): Promise<void> {
           ttsCache.delete(oldestKey);
         }
       }
-      ttsCache.set(clean, audioBuf);
+      ttsCache.set(cacheKey, audioBuf);
 
       res.setHeader('Content-Type', 'audio/mpeg');
       res.setHeader('Cache-Control', 'public, max-age=86400');

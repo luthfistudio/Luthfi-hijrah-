@@ -499,7 +499,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
               <p className="font-semibold">
                 {adzanPhase === 'beduk' && 'Memukul Beduk Peringatan Masuk Waktu Sholat...'}
                 {adzanPhase === 'voice' &&
-                  '"Kita akan mendengarkan suara adzan dari Luthfi Hijrah"'}
+                  '"Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH"'}
                 {adzanPhase === 'adzan' && `Mengumandangkan ${activeTrack.name}...`}
               </p>
             </div>

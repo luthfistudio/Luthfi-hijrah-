@@ -55,6 +55,8 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
@@ -69,8 +71,12 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.luthfihijrah.app.widgets.NativeTtsPlugin;
 import com.luthfihijrah.app.widgets.WidgetBridgePlugin;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -210,6 +216,48 @@ public class MainActivity extends BridgeActivity {
     return out.toString();
   }
 
+  private void applyImmersiveFullscreen() {
+    try {
+      Window window = getWindow();
+      if (window == null) return;
+      View decorView = window.getDecorView();
+      if (decorView == null) return;
+
+      WindowCompat.setDecorFitsSystemWindows(window, false);
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        WindowManager.LayoutParams lp = window.getAttributes();
+        if (lp != null) {
+          lp.layoutInDisplayCutoutMode =
+              WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+          window.setAttributes(lp);
+        }
+      }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+      }
+
+      WindowInsetsControllerCompat controller =
+          WindowCompat.getInsetsController(window, decorView);
+      if (controller != null) {
+        controller.setSystemBarsBehavior(
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(WindowInsetsCompat.Type.systemBars());
+      } else {
+        int flags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        decorView.setSystemUiVisibility(flags);
+      }
+    } catch (Throwable ignored) {
+    }
+  }
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     lastStep = "before_registerPlugin";
@@ -219,8 +267,14 @@ public class MainActivity extends BridgeActivity {
     } catch (Exception e) {
       lastStep = "registerPlugin_err:" + e.getMessage();
     }
+    try {
+      registerPlugin(NativeTtsPlugin.class);
+    } catch (Exception ignored) {
+    }
     super.onCreate(savedInstanceState);
     lastStep = "after_super_onCreate";
+    applyImmersiveFullscreen();
+    mainHandler.post(this::applyImmersiveFullscreen);
 
     try {
       WebView webView = getSafeWebView();
@@ -340,6 +394,7 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onResume() {
     super.onResume();
+    applyImmersiveFullscreen();
     WebView wv = getSafeWebView();
     if (wv != null) {
       try {
@@ -352,6 +407,14 @@ public class MainActivity extends BridgeActivity {
     }
     if (!pageVerifiedHealthy && !userClosedDiagnostic) {
       scheduleProbes();
+    }
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (hasFocus) {
+      applyImmersiveFullscreen();
     }
   }
 
@@ -1066,6 +1129,16 @@ for (const perm of requiredAlarmPermissions) {
   }
 }
 
+// Android 11+ package visibility for native TextToSpeech service (Adzan intro, Arti Ayat, Hadits, Kisah Nabi, Doa, Mengaji)
+if (!manifest.includes('android.intent.action.TTS_SERVICE')) {
+  const ttsQueriesXml = `    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>\n    <application`;
+  manifest = manifest.replace('<application', ttsQueriesXml);
+}
+
 if (!manifest.includes('AdzanWidgetProvider')) {
   if (!manifest.includes('</application>')) {
     console.error('Could not find </application> in AndroidManifest.xml');
@@ -1096,9 +1169,10 @@ if (
   !verifyManifest.includes('QuranWidgetProvider') ||
   !verifyManifest.includes('QuranWidgetService') ||
   !verifyManifest.includes('AdzanAlarmReceiver') ||
-  !verifyManifest.includes('AdzanPlaybackService')
+  !verifyManifest.includes('AdzanPlaybackService') ||
+  !verifyManifest.includes('android.intent.action.TTS_SERVICE')
 ) {
-  console.error('Widget/Adzan receiver verification failed in AndroidManifest.xml');
+  console.error('Widget/Adzan/TTS verification failed in AndroidManifest.xml');
   process.exit(1);
 }
 

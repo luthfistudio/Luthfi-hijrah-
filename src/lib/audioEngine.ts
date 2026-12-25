@@ -1,10 +1,19 @@
+import { buildApiUrl, isApiConfiguredForCurrentPlatform } from './apiClient';
+import { isNativeTtsPlatform, speakViaNativeTts, stopNativeTts } from './nativeTtsBridge';
+
 let sharedAdzanAudio: HTMLAudioElement | null = null;
 let sharedAudioCtx: AudioContext | null = null;
 let activeBedukTimer: ReturnType<typeof globalThis.setTimeout>[] = [];
+let activeIntroAudio: HTMLAudioElement | null = null;
+let activeLessonAudio: HTMLAudioElement | null = null;
+let activeLessonRunId = 0;
 let sequenceCancelled = false;
 let isAdzanAudioPlaying = false;
 let isMediaElementUnlocked = false;
 let unlockListenerInstalled = false;
+
+export const ADZAN_INTRO_TEXT =
+  'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH';
 
 export type AdzanPhase = 'idle' | 'beduk' | 'voice' | 'adzan';
 
@@ -223,8 +232,62 @@ export function playBedukPattern(): Promise<void> {
   });
 }
 
-export function speakAdzanAnnouncement(): Promise<void> {
+function playWebIntroMp3(text: string): Promise<boolean> {
   return new Promise((resolve) => {
+    if (
+      sequenceCancelled ||
+      typeof window === 'undefined' ||
+      !isApiConfiguredForCurrentPlatform() ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      resolve(false);
+      return;
+    }
+
+    const audio = new Audio(buildApiUrl(`/api/tts?lang=id&text=${encodeURIComponent(text)}`));
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', 'true');
+    activeIntroAudio = audio;
+
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      globalThis.clearTimeout(timer);
+      if (activeIntroAudio === audio) {
+        audio.onended = null;
+        audio.onerror = null;
+        activeIntroAudio = null;
+      }
+      resolve(ok);
+    };
+
+    const timer = globalThis.setTimeout(() => finish(false), 6500);
+    activeBedukTimer.push(timer);
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    void audio.play().catch(() => finish(false));
+  });
+}
+
+export async function speakAdzanAnnouncement(): Promise<void> {
+  if (typeof window === 'undefined' || sequenceCancelled) return;
+
+  // On Android APK, speak instantly & offline via native Android TextToSpeech
+  if (isNativeTtsPlatform()) {
+    const res = await speakViaNativeTts(ADZAN_INTRO_TEXT, {
+      lang: 'id-ID',
+      rate: 0.94,
+      pitch: 1.0,
+    });
+    if (res.ok || sequenceCancelled) return;
+  }
+
+  // On web (or native fallback), try server MP3 TTS first for crisp Indonesian voice
+  const playedMp3 = await playWebIntroMp3(ADZAN_INTRO_TEXT);
+  if (playedMp3 || sequenceCancelled) return;
+
+  await new Promise<void>((resolve) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       const t = globalThis.setTimeout(resolve, 1200);
       activeBedukTimer.push(t);
@@ -233,16 +296,14 @@ export function speakAdzanAnnouncement(): Promise<void> {
 
     try {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(
-        'Kita akan mendengarkan suara adzan dari Luthfi Hijrah',
-      );
+      const utterance = new SpeechSynthesisUtterance(ADZAN_INTRO_TEXT);
       const voices = window.speechSynthesis.getVoices();
       const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
       if (idVoice) {
         utterance.voice = idVoice;
       }
       utterance.lang = 'id-ID';
-      utterance.rate = 0.96;
+      utterance.rate = 0.94;
       utterance.pitch = 1.0;
 
       let settled = false;
@@ -257,8 +318,8 @@ export function speakAdzanAnnouncement(): Promise<void> {
       utterance.onerror = finish;
       window.speechSynthesis.speak(utterance);
 
-      // Keep delay well under mobile gesture window & never hang if Android TTS stalls
-      const fallbackTimer = globalThis.setTimeout(finish, voices.length === 0 ? 1800 : 3800);
+      // Keep delay bounded & never hang if speech synthesis stalls
+      const fallbackTimer = globalThis.setTimeout(finish, voices.length === 0 ? 2200 : 6200);
       activeBedukTimer.push(fallbackTimer);
     } catch {
       resolve();
@@ -273,6 +334,14 @@ export function stopAdzanSequence(): void {
     globalThis.clearTimeout(id);
   }
   activeBedukTimer = [];
+  stopNativeTts();
+  if (activeIntroAudio) {
+    activeIntroAudio.onended = null;
+    activeIntroAudio.onerror = null;
+    activeIntroAudio.pause();
+    activeIntroAudio.src = '';
+    activeIntroAudio = null;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -428,27 +497,179 @@ export function playSoftReminderChime(): void {
   });
 }
 
+function stopActiveLessonAudio(): void {
+  activeLessonRunId += 1;
+  if (activeLessonAudio) {
+    activeLessonAudio.onended = null;
+    activeLessonAudio.onerror = null;
+    activeLessonAudio.pause();
+    activeLessonAudio.src = '';
+    activeLessonAudio = null;
+  }
+  stopNativeTts();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function playLessonChunkViaProxy(text: string, lang: 'ar' | 'id', runId: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (
+      runId !== activeLessonRunId ||
+      typeof window === 'undefined' ||
+      !isApiConfiguredForCurrentPlatform() ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      resolve(false);
+      return;
+    }
+
+    const url = buildApiUrl(`/api/tts?lang=${lang}&text=${encodeURIComponent(text)}`);
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', 'true');
+    activeLessonAudio = audio;
+
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      globalThis.clearTimeout(timer);
+      if (activeLessonAudio === audio) {
+        audio.onended = null;
+        audio.onerror = null;
+        activeLessonAudio = null;
+      }
+      resolve(ok);
+    };
+
+    const timer = globalThis.setTimeout(() => finish(false), Math.max(9000, text.length * 140));
+    audio.onended = () => finish(true);
+    audio.onerror = () => finish(false);
+    void audio.play().catch(() => finish(false));
+  });
+}
+
+function splitShortLessonChunks(text: string, maxLen = 175): string[] {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= maxLen) return [cleaned];
+
+  const parts = cleaned.split(/(?<=[.!?।;:,،؟])\s+/);
+  const chunks: string[] = [];
+  let buf = '';
+  for (const part of parts) {
+    const p = part.trim();
+    if (!p) continue;
+    if ((buf + ' ' + p).trim().length <= maxLen) {
+      buf = (buf + ' ' + p).trim();
+    } else {
+      if (buf) chunks.push(buf);
+      if (p.length <= maxLen) {
+        buf = p;
+      } else {
+        const words = p.split(' ');
+        let wBuf = '';
+        for (const w of words) {
+          if ((wBuf + ' ' + w).trim().length <= maxLen) {
+            wBuf = (wBuf + ' ' + w).trim();
+          } else {
+            if (wBuf) chunks.push(wBuf);
+            wBuf = w.slice(0, maxLen);
+          }
+        }
+        buf = wBuf;
+      }
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
 export function speakArabicLesson(arabicText: string, phoneticFallback?: string): void {
   if (typeof window === 'undefined') return;
   unlockMobileAudio();
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices();
-    const arVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
-    const utterance = new SpeechSynthesisUtterance(
-      arVoice ? arabicText : phoneticFallback || arabicText,
-    );
-    if (arVoice) {
-      utterance.voice = arVoice;
-      utterance.lang = arVoice.lang;
-    } else {
-      utterance.lang = phoneticFallback ? 'id-ID' : 'ar-SA';
+  stopActiveLessonAudio();
+  const runId = ++activeLessonRunId;
+
+  const cleanArabic = (arabicText || '').replace(/\s+/g, ' ').trim();
+  const cleanFallback = (phoneticFallback || '').replace(/\s+/g, ' ').trim();
+  if (!cleanArabic && !cleanFallback) return;
+
+  const primaryText = cleanArabic || cleanFallback;
+  const primaryLang: 'ar' | 'id' = cleanArabic ? 'ar' : 'id';
+
+  void (async () => {
+    // 1. On Android APK, use native Android TextToSpeech (works offline & online reliably)
+    if (isNativeTtsPlatform()) {
+      const chunks = splitShortLessonChunks(primaryText, 190);
+      const fallbackChunks = cleanFallback ? splitShortLessonChunks(cleanFallback, 190) : [];
+      let nativeOk = chunks.length > 0;
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (runId !== activeLessonRunId) return;
+        const res = await speakViaNativeTts(chunks[i], {
+          lang: primaryLang === 'ar' ? 'ar-SA' : 'id-ID',
+          rate: primaryLang === 'ar' ? 0.84 : 0.94,
+          pitch: 1.0,
+          fallbackText: primaryLang === 'ar' ? (fallbackChunks[i] || cleanFallback || undefined) : undefined,
+        });
+        if (!res.ok) {
+          if (res.reason === 'replaced' || res.reason === 'stopped') return;
+          nativeOk = false;
+          break;
+        }
+      }
+      if (nativeOk || runId !== activeLessonRunId) return;
     }
-    utterance.rate = 0.82;
-    utterance.pitch = 1.0;
-    window.speechSynthesis.speak(utterance);
-  }
-  playSoftReminderChime();
+
+    // 2. Try server MP3 proxy (/api/tts?lang=ar|id) when available
+    if (isApiConfiguredForCurrentPlatform() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      const chunks = splitShortLessonChunks(primaryText, 175);
+      let proxyOk = chunks.length > 0;
+      for (const chunk of chunks) {
+        if (runId !== activeLessonRunId) return;
+        const ok = await playLessonChunkViaProxy(chunk, primaryLang, runId);
+        if (!ok) {
+          proxyOk = false;
+          break;
+        }
+      }
+      if (proxyOk || runId !== activeLessonRunId) return;
+    }
+
+    // 3. Fallback to browser Web Speech API
+    if (runId !== activeLessonRunId) return;
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const voices = window.speechSynthesis.getVoices();
+        const arVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
+        const speakText =
+          primaryLang === 'ar' ? (arVoice ? primaryText : cleanFallback || primaryText) : primaryText;
+        const utterance = new SpeechSynthesisUtterance(speakText);
+        if (primaryLang === 'ar' && arVoice) {
+          utterance.voice = arVoice;
+          utterance.lang = arVoice.lang;
+        } else {
+          const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+          if (idVoice) utterance.voice = idVoice;
+          utterance.lang = primaryLang === 'ar' && !cleanFallback ? 'ar-SA' : 'id-ID';
+        }
+        utterance.rate = primaryLang === 'ar' ? 0.82 : 0.94;
+        utterance.pitch = 1.0;
+        window.speechSynthesis.speak(utterance);
+        return;
+      } catch {
+        // ignore and chime below
+      }
+    }
+
+    playSoftReminderChime();
+  })();
 }
 
 export function playTasbihTick(completedTarget = false): void {

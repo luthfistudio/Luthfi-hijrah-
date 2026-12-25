@@ -38,7 +38,7 @@ public class AdzanPlaybackService extends Service {
 
   public static final int NOTIFICATION_ID = 7701;
   private static final String CHANNEL_ID = "luthfi-adzan-playing-v3";
-  private static final String INTRO_TEXT = "Kita akan mendengarkan suara adzan dari Luthfi Hijrah";
+  private static final String INTRO_TEXT = "Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH";
 
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private MediaPlayer mediaPlayer;
@@ -299,7 +299,7 @@ public class AdzanPlaybackService extends Service {
     };
 
     // Always advance to adzan even if device TTS engine is missing or slow
-    mainHandler.postDelayed(nextStep, 5200L);
+    mainHandler.postDelayed(nextStep, 7800L);
 
     try {
       tts = new TextToSpeech(this, status -> {
@@ -312,7 +312,10 @@ public class AdzanPlaybackService extends Service {
           Locale idLocale = new Locale("id", "ID");
           int langRes = tts.setLanguage(idLocale);
           if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-            tts.setLanguage(new Locale("ms", "MY"));
+            int msRes = tts.setLanguage(new Locale("ms", "MY"));
+            if (msRes == TextToSpeech.LANG_MISSING_DATA || msRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+              tts.setLanguage(Locale.getDefault());
+            }
           }
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             tts.setAudioAttributes(buildAlarmAudioAttributes());

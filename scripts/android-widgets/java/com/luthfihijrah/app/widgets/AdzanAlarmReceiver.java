@@ -157,7 +157,7 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
       builder
           .setSmallIcon(R.drawable.ic_stat_adzan)
           .setContentTitle("Waktu Sholat " + prayerLabel + " — " + cityName)
-          .setContentText("Kita akan mendengarkan suara adzan dari Luthfi Hijrah.")
+          .setContentText("Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH.")
           .setContentIntent(pi)
           .setAutoCancel(true)
           .setCategory(Notification.CATEGORY_ALARM);

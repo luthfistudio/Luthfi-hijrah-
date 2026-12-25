@@ -1,4 +1,5 @@
-import { buildApiUrl } from './apiClient';
+import { buildApiUrl, isApiConfiguredForCurrentPlatform } from './apiClient';
+import { isNativeTtsPlatform, speakViaNativeTts, stopNativeTts } from './nativeTtsBridge';
 
 export interface StoryAudioSegment {
   id: string;
@@ -17,6 +18,7 @@ let activePaused = false;
 let activeRate = 1.0;
 let activeResolvePause: (() => void) | null = null;
 let useBrowserSpeechFallback = false;
+let useNativeTtsDisabledForRun = false;
 
 function splitIndonesianChunks(text: string, maxLen = 175): string[] {
   const cleaned = text.replace(/\s+/g, ' ').trim();
@@ -89,6 +91,7 @@ export function stopStoryNarration(): void {
     activeResolvePause = null;
     fn();
   }
+  stopNativeTts();
   if (activeAudio) {
     activeAudio.onended = null;
     activeAudio.onerror = null;
@@ -118,6 +121,7 @@ export function setStoryNarrationRate(rate: number): void {
 
 export function pauseStoryNarration(): void {
   activePaused = true;
+  stopNativeTts();
   if (activeAudio) {
     try {
       activeAudio.pause();
@@ -278,6 +282,7 @@ export async function playStoryNarration(
   activeRate = Math.max(0.75, Math.min(1.5, rate));
   activePaused = false;
   useBrowserSpeechFallback = false;
+  useNativeTtsDisabledForRun = false;
 
   callbacks?.onStateChange?.('playing');
 
@@ -290,12 +295,43 @@ export async function playStoryNarration(
     const seg = segments[i];
     callbacks?.onSegmentChange?.(i);
 
+    let segmentPlayed = false;
+
+    // 1. Inside Android APK, speak directly via native Android TextToSpeech (offline & crisp)
+    if (isNativeTtsPlatform() && !useNativeTtsDisabledForRun) {
+      const chunks = splitIndonesianChunks(seg.text, 195);
+      let nativeOk = chunks.length > 0;
+      for (let c = 0; c < chunks.length; c += 1) {
+        if (runId !== activeRunId) return false;
+        if (!(await waitWhilePaused(runId))) return false;
+
+        const res = await speakViaNativeTts(chunks[c], {
+          lang: 'id-ID',
+          rate: Math.max(0.72, Math.min(1.45, activeRate * 0.96)),
+          pitch: 1.0,
+        });
+
+        if (runId !== activeRunId) return false;
+        if (!res.ok) {
+          if (activePaused || res.reason === 'stopped') {
+            if (!(await waitWhilePaused(runId))) return false;
+            c -= 1; // retry the paused chunk right after resume
+            continue;
+          }
+          nativeOk = false;
+          useNativeTtsDisabledForRun = true;
+          break;
+        }
+      }
+      if (nativeOk) segmentPlayed = true;
+    }
+
     const canUseProxy =
+      !segmentPlayed &&
       !useBrowserSpeechFallback &&
+      isApiConfiguredForCurrentPlatform() &&
       typeof navigator !== 'undefined' &&
       navigator.onLine !== false;
-
-    let segmentPlayed = false;
 
     if (canUseProxy) {
       const chunks = splitIndonesianChunks(seg.text, 175);
