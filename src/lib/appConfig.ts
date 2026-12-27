@@ -25,6 +25,8 @@ export interface ThemePreset {
   surface: string;
   softBg: string;
   text: string;
+  mutedText: string;
+  border: string;
   swatches: [string, string, string];
 }
 
@@ -52,6 +54,9 @@ export interface AppGlobalConfig {
   qrisMerchantName: string;
   runningTextEnabled: boolean;
   runningText: string;
+  adzanIntroText: string;
+  noticeIntroPrefix: string;
+  noticeBrandSuffix: string;
   updatedAt: string;
   updatedBy?: string;
 }
@@ -109,92 +114,104 @@ export const THEME_PRESETS: ThemePreset[] = [
     primaryDark: '#022C22',
     primaryDeep: '#021D15',
     accent: '#D4AF37',
-    accentDark: '#B45309',
-    bg: '#F7F8F6',
+    accentDark: '#92400E',
+    bg: '#F4F6F4',
     surface: '#FFFFFF',
-    softBg: '#FAFBF9',
+    softBg: '#EEF3F0',
     text: '#10211B',
-    swatches: ['#044E3B', '#D4AF37', '#F7F8F6'],
+    mutedText: '#355449',
+    border: 'rgba(4, 78, 59, 0.14)',
+    swatches: ['#044E3B', '#D4AF37', '#F4F6F4'],
   },
   {
     id: 'teal-gold',
     name: 'Toska Madinah',
     description: 'Toska jernih menenangkan dengan sentuhan emas',
-    primary: '#0F5E63',
-    primaryHover: '#11747A',
-    primaryDark: '#083A3E',
-    primaryDeep: '#052528',
+    primary: '#0C5257',
+    primaryHover: '#106B71',
+    primaryDark: '#073236',
+    primaryDeep: '#042023',
     accent: '#D9A441',
-    accentDark: '#A16207',
-    bg: '#F4F9F9',
+    accentDark: '#854D0E',
+    bg: '#F2F7F7',
     surface: '#FFFFFF',
-    softBg: '#EFF6F6',
-    text: '#0F2526',
-    swatches: ['#0F5E63', '#D9A441', '#F4F9F9'],
+    softBg: '#E8F2F2',
+    text: '#0D2325',
+    mutedText: '#2F5558',
+    border: 'rgba(12, 82, 87, 0.15)',
+    swatches: ['#0C5257', '#D9A441', '#F2F7F7'],
   },
   {
     id: 'royal-blue',
     name: 'Biru Haramain',
     description: 'Biru safir elegan penuh ketenangan malam',
-    primary: '#1E3A5F',
-    primaryHover: '#264B7A',
-    primaryDark: '#10233D',
-    primaryDeep: '#0A1729',
-    accent: '#E0B454',
-    accentDark: '#B45309',
-    bg: '#F4F7FB',
+    primary: '#1B365D',
+    primaryHover: '#244675',
+    primaryDark: '#0F2038',
+    primaryDeep: '#091426',
+    accent: '#DFB14B',
+    accentDark: '#854D0E',
+    bg: '#F2F5FA',
     surface: '#FFFFFF',
-    softBg: '#EEF3F9',
-    text: '#102033',
-    swatches: ['#1E3A5F', '#E0B454', '#F4F7FB'],
+    softBg: '#E7EEF7',
+    text: '#0F1F33',
+    mutedText: '#334E6D',
+    border: 'rgba(27, 54, 93, 0.15)',
+    swatches: ['#1B365D', '#DFB14B', '#F2F5FA'],
   },
   {
     id: 'midnight',
     name: 'Malam Qiyamul',
-    description: 'Gelap kehijauan lembut untuk kenyamanan mata',
-    primary: '#0B3B32',
-    primaryHover: '#115245',
-    primaryDark: '#06211C',
-    primaryDeep: '#041613',
-    accent: '#E5C158',
-    accentDark: '#CA8A04',
-    bg: '#0D1916',
-    surface: '#142621',
-    softBg: '#10201C',
+    description: 'Gelap kehijauan lembut tanpa silau, nyaman di mata',
+    primary: '#0E4F42',
+    primaryHover: '#146656',
+    primaryDark: '#07241E',
+    primaryDeep: '#041713',
+    accent: '#F0C75E',
+    accentDark: '#FCD34D',
+    bg: '#0B1613',
+    surface: '#12241F',
+    softBg: '#19302A',
     text: '#ECFDF5',
-    swatches: ['#0D1916', '#142621', '#E5C158'],
+    mutedText: '#B7D4CA',
+    border: 'rgba(167, 243, 208, 0.18)',
+    swatches: ['#0B1613', '#12241F', '#F0C75E'],
   },
   {
     id: 'sand-amber',
     name: 'Pasir Nabawi',
     description: 'Nuansa kayu & pasir hangat khas Timur Tengah',
-    primary: '#5C3A21',
-    primaryHover: '#754A2B',
-    primaryDark: '#3B2313',
-    primaryDeep: '#26160C',
-    accent: '#C98A2E',
-    accentDark: '#92400E',
-    bg: '#FAF6F0',
+    primary: '#56341C',
+    primaryHover: '#6E4324',
+    primaryDark: '#361F10',
+    primaryDeep: '#23130A',
+    accent: '#D49A3A',
+    accentDark: '#7C2D12',
+    bg: '#F8F4EE',
     surface: '#FFFFFF',
-    softBg: '#F5EFE6',
-    text: '#2B1B10',
-    swatches: ['#5C3A21', '#C98A2E', '#FAF6F0'],
+    softBg: '#EFE7DC',
+    text: '#28180E',
+    mutedText: '#5D402C',
+    border: 'rgba(86, 52, 28, 0.16)',
+    swatches: ['#56341C', '#D49A3A', '#F8F4EE'],
   },
   {
     id: 'rosewood',
     name: 'Marun Andalusia',
     description: 'Marun anggun terinspirasi arsitektur Alhambra',
-    primary: '#5B2333',
-    primaryHover: '#732D42',
-    primaryDark: '#3A1420',
-    primaryDeep: '#260C14',
-    accent: '#D4A853',
-    accentDark: '#A16207',
-    bg: '#FAF5F6',
+    primary: '#5A1F31',
+    primaryHover: '#742940',
+    primaryDark: '#38121E',
+    primaryDeep: '#240A12',
+    accent: '#D9AE57',
+    accentDark: '#854D0E',
+    bg: '#F9F3F5',
     surface: '#FFFFFF',
-    softBg: '#F5ECEF',
-    text: '#2D141C',
-    swatches: ['#5B2333', '#D4A853', '#FAF5F6'],
+    softBg: '#F1E6EA',
+    text: '#2A111A',
+    mutedText: '#623645',
+    border: 'rgba(90, 31, 49, 0.16)',
+    swatches: ['#5A1F31', '#D9AE57', '#F9F3F5'],
   },
 ];
 
@@ -263,6 +280,10 @@ export const DEFAULT_APP_CONFIG: AppGlobalConfig = {
   runningTextEnabled: true,
   runningText:
     'Mari beramal jariyah & dukung pengembangan aplikasi ibadah mulai Rp 10.000 melalui tab Donasi (QRIS & DANA). Jazakallahu khairan kepada seluruh donatur!',
+  adzanIntroText:
+    'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH',
+  noticeIntroPrefix: '',
+  noticeBrandSuffix: 'dari Aplikasi Luthfi Hijrah',
   updatedAt: '',
 };
 
@@ -346,6 +367,18 @@ export function sanitizeAppConfig(raw: Partial<AppGlobalConfig> | null | undefin
       typeof raw.runningText === 'string' && raw.runningText.trim()
         ? raw.runningText.trim().slice(0, 260)
         : DEFAULT_APP_CONFIG.runningText,
+    adzanIntroText:
+      typeof raw.adzanIntroText === 'string' && raw.adzanIntroText.trim()
+        ? raw.adzanIntroText.trim().slice(0, 180)
+        : DEFAULT_APP_CONFIG.adzanIntroText,
+    noticeIntroPrefix:
+      typeof raw.noticeIntroPrefix === 'string'
+        ? raw.noticeIntroPrefix.trim().slice(0, 120)
+        : '',
+    noticeBrandSuffix:
+      typeof raw.noticeBrandSuffix === 'string'
+        ? raw.noticeBrandSuffix.trim().slice(0, 100)
+        : DEFAULT_APP_CONFIG.noticeBrandSuffix,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
     updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy.slice(0, 128) : undefined,
   };
@@ -511,6 +544,8 @@ export function applyAppThemeAndBrand(config: AppGlobalConfig): void {
   root.style.setProperty('--lh-surface', theme.surface);
   root.style.setProperty('--lh-soft-bg', theme.softBg);
   root.style.setProperty('--lh-text', theme.text);
+  root.style.setProperty('--lh-muted', theme.mutedText);
+  root.style.setProperty('--lh-border', theme.border);
   root.style.setProperty('--lh-font-sans', font.sansFamily);
   root.style.setProperty('--lh-font-display', font.displayFamily);
   root.style.setProperty('--font-sans', font.sansFamily);

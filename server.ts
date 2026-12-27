@@ -96,6 +96,9 @@ interface GlobalAppConfigRecord {
   qrisMerchantName: string;
   runningTextEnabled: boolean;
   runningText: string;
+  adzanIntroText: string;
+  noticeIntroPrefix: string;
+  noticeBrandSuffix: string;
   updatedAt: string;
   updatedBy?: string;
 }
@@ -286,6 +289,10 @@ const DEFAULT_GLOBAL_BRAND_CONFIG: GlobalAppConfigRecord = {
   runningTextEnabled: true,
   runningText:
     'Mari beramal jariyah & dukung pengembangan aplikasi ibadah mulai Rp 10.000 melalui tab Donasi (QRIS & DANA). Jazakallahu khairan kepada seluruh donatur!',
+  adzanIntroText:
+    'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH',
+  noticeIntroPrefix: '',
+  noticeBrandSuffix: 'dari Aplikasi Luthfi Hijrah',
   updatedAt: '',
 };
 
@@ -362,6 +369,18 @@ function sanitizeGlobalBrandConfig(
       typeof raw.runningText === 'string' && raw.runningText.trim()
         ? raw.runningText.trim().slice(0, 260)
         : DEFAULT_GLOBAL_BRAND_CONFIG.runningText,
+    adzanIntroText:
+      typeof raw.adzanIntroText === 'string' && raw.adzanIntroText.trim()
+        ? raw.adzanIntroText.trim().slice(0, 180)
+        : DEFAULT_GLOBAL_BRAND_CONFIG.adzanIntroText,
+    noticeIntroPrefix:
+      typeof raw.noticeIntroPrefix === 'string'
+        ? raw.noticeIntroPrefix.trim().slice(0, 120)
+        : '',
+    noticeBrandSuffix:
+      typeof raw.noticeBrandSuffix === 'string'
+        ? raw.noticeBrandSuffix.trim().slice(0, 100)
+        : DEFAULT_GLOBAL_BRAND_CONFIG.noticeBrandSuffix,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
     updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy.slice(0, 128) : undefined,
   };

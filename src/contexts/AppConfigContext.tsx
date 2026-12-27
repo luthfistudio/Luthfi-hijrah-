@@ -21,7 +21,9 @@ import {
   sanitizeAppConfig,
 } from '../lib/appConfig';
 import { buildApiUrl, buildAuthHeaders, isApiConfiguredForCurrentPlatform } from '../lib/apiClient';
+import { setCustomAdzanIntroText } from '../lib/audioEngine';
 import { db } from '../lib/firebase';
+import { setCustomNoticeAudioText } from '../lib/notifications';
 
 const STORAGE_KEY = 'luthfi_hijrah_global_config';
 
@@ -88,9 +90,14 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [firestoreBoard, setFirestoreBoard] = useState<DonorBoardEntry[]>([]);
   const [serverBoard, setServerBoard] = useState<DonorBoardEntry[]>([]);
 
-  // Apply theme, font, document.title & meta tags whenever config updates
+  // Apply theme, font, notice audio wording, document.title & meta tags whenever config updates
   useEffect(() => {
     applyAppThemeAndBrand(config);
+    setCustomAdzanIntroText(config.adzanIntroText);
+    setCustomNoticeAudioText({
+      brandSuffix: config.noticeBrandSuffix,
+      introPrefix: config.noticeIntroPrefix,
+    });
   }, [config]);
 
   const mergeIncomingConfig = useCallback((incoming: AppGlobalConfig) => {
@@ -273,6 +280,9 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             qrisMerchantName: merged.qrisMerchantName,
             runningTextEnabled: merged.runningTextEnabled,
             runningText: merged.runningText,
+            adzanIntroText: merged.adzanIntroText,
+            noticeIntroPrefix: merged.noticeIntroPrefix,
+            noticeBrandSuffix: merged.noticeBrandSuffix,
             updatedAt: serverTimestamp(),
             updatedBy: firebaseUser.uid,
           });

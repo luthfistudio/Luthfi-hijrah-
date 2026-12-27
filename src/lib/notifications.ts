@@ -7,12 +7,42 @@ import {
 
 export const NOTICE_BRAND_SUFFIX = 'dari Aplikasi Luthfi Hijrah';
 
+let customNoticeBrandSuffix = NOTICE_BRAND_SUFFIX;
+let customNoticeIntroPrefix = '';
+
+export function setCustomNoticeAudioText(opts: {
+  brandSuffix?: string;
+  introPrefix?: string;
+}): void {
+  if (typeof opts.brandSuffix === 'string') {
+    const cleanSuffix = opts.brandSuffix.replace(/\s+/g, ' ').trim();
+    customNoticeBrandSuffix = cleanSuffix.slice(0, 100);
+  }
+  if (typeof opts.introPrefix === 'string') {
+    const cleanPrefix = opts.introPrefix.replace(/\s+/g, ' ').trim();
+    customNoticeIntroPrefix = cleanPrefix.slice(0, 120);
+  }
+}
+
+export function getNoticeBrandSuffix(): string {
+  return customNoticeBrandSuffix;
+}
+
+export function getNoticeIntroPrefix(): string {
+  return customNoticeIntroPrefix;
+}
+
 export function appendBrandSuffix(body: string): string {
   const clean = body.replace(/\s+/g, ' ').trim();
-  if (!clean) return `Pengingat ibadah, ${NOTICE_BRAND_SUFFIX}.`;
-  if (/dari aplikasi luthfi hijrah/i.test(clean)) return clean;
+  const suffix = customNoticeBrandSuffix;
+  if (!clean) {
+    return suffix ? `Pengingat ibadah, ${suffix}.` : 'Pengingat ibadah.';
+  }
+  if (!suffix) return clean;
+  const escaped = suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(escaped, 'i').test(clean)) return clean;
   const withoutTrailing = clean.replace(/[.!?]+$/, '');
-  return `${withoutTrailing}, ${NOTICE_BRAND_SUFFIX}.`;
+  return `${withoutTrailing}, ${suffix}.`;
 }
 
 export type MascotReactionName =
@@ -301,7 +331,11 @@ export async function dispatchIslamicNotification(
     if (isAdzan || isOwnerAlert) {
       playSoftReminderChime();
     } else {
-      speakNoticeAnnouncement(`${title}. ${finalBody}`);
+      const prefix = customNoticeIntroPrefix;
+      const spokenLine = prefix
+        ? `${prefix.replace(/[.!?]+$/, '')}. ${title}. ${finalBody}`
+        : `${title}. ${finalBody}`;
+      speakNoticeAnnouncement(spokenLine);
     }
   }
 

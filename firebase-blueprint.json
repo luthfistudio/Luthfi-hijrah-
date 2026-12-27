@@ -173,6 +173,18 @@
           "type": "string",
           "maxLength": 260
         },
+        "adzanIntroText": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "noticeIntroPrefix": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "noticeBrandSuffix": {
+          "type": "string",
+          "maxLength": 100
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"

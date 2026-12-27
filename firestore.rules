@@ -154,6 +154,7 @@ service cloud.firestore {
           'donationEnabled', 'donationTitle', 'donationDescription', 'donationMinAmount',
           'danaNumber', 'danaAccountName', 'qrisImageUrl', 'qrisMerchantName',
           'runningTextEnabled', 'runningText',
+          'adzanIntroText', 'noticeIntroPrefix', 'noticeBrandSuffix',
           'updatedAt', 'updatedBy'
         ]) &&
         data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
@@ -170,6 +171,9 @@ service cloud.firestore {
         (!('qrisMerchantName' in data) || (data.qrisMerchantName is string && data.qrisMerchantName.size() <= 80)) &&
         (!('runningTextEnabled' in data) || data.runningTextEnabled is bool) &&
         (!('runningText' in data) || (data.runningText is string && data.runningText.size() <= 260)) &&
+        (!('adzanIntroText' in data) || (data.adzanIntroText is string && data.adzanIntroText.size() <= 180)) &&
+        (!('noticeIntroPrefix' in data) || (data.noticeIntroPrefix is string && data.noticeIntroPrefix.size() <= 120)) &&
+        (!('noticeBrandSuffix' in data) || (data.noticeBrandSuffix is string && data.noticeBrandSuffix.size() <= 100)) &&
         (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
         data.updatedAt is timestamp;
     }

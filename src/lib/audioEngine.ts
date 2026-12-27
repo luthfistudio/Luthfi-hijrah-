@@ -15,6 +15,17 @@ let unlockListenerInstalled = false;
 export const ADZAN_INTRO_TEXT =
   'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH';
 
+let customAdzanIntroText = ADZAN_INTRO_TEXT;
+
+export function setCustomAdzanIntroText(text?: string): void {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  customAdzanIntroText = clean ? clean.slice(0, 180) : ADZAN_INTRO_TEXT;
+}
+
+export function getAdzanIntroText(): string {
+  return customAdzanIntroText || ADZAN_INTRO_TEXT;
+}
+
 export type AdzanPhase = 'idle' | 'beduk' | 'voice' | 'adzan';
 
 // Valid 46-byte silent PCM WAV so mobile browsers bless the singleton HTMLAudioElement
@@ -289,10 +300,11 @@ function playWebIntroMp3(text: string): Promise<boolean> {
 
 export async function speakAdzanAnnouncement(): Promise<void> {
   if (typeof window === 'undefined' || sequenceCancelled) return;
+  const spokenText = getAdzanIntroText();
 
   // On Android APK, speak calmly & offline via native Android TextToSpeech
   if (isNativeTtsPlatform()) {
-    const res = await speakViaNativeTts(ADZAN_INTRO_TEXT, {
+    const res = await speakViaNativeTts(spokenText, {
       lang: 'id-ID',
       rate: 0.88,
       pitch: 1.0,
@@ -301,7 +313,7 @@ export async function speakAdzanAnnouncement(): Promise<void> {
   }
 
   // On web (or native fallback), try server MP3 TTS first for crisp Indonesian voice
-  const playedMp3 = await playWebIntroMp3(ADZAN_INTRO_TEXT);
+  const playedMp3 = await playWebIntroMp3(spokenText);
   if (playedMp3 || sequenceCancelled) return;
 
   await new Promise<void>((resolve) => {
@@ -313,7 +325,7 @@ export async function speakAdzanAnnouncement(): Promise<void> {
 
     try {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(ADZAN_INTRO_TEXT);
+      const utterance = new SpeechSynthesisUtterance(spokenText);
       const voices = window.speechSynthesis.getVoices();
       const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
       if (idVoice) {
@@ -352,6 +364,19 @@ export async function speakAdzanAnnouncement(): Promise<void> {
       resolve();
     }
   });
+}
+
+export async function previewAdzanIntroAnnouncement(text: string): Promise<void> {
+  const prev = customAdzanIntroText;
+  stopAdzanSequence();
+  sequenceCancelled = false;
+  unlockMobileAudio();
+  setCustomAdzanIntroText(text);
+  try {
+    await speakAdzanAnnouncement();
+  } finally {
+    customAdzanIntroText = prev;
+  }
 }
 
 export function stopAdzanSequence(): void {

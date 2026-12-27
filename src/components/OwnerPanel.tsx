@@ -29,6 +29,7 @@ import {
   Palette,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   ShieldCheck,
@@ -37,6 +38,7 @@ import {
   Trophy,
   Type,
   Users,
+  Volume2,
   Wallet,
   X,
   XCircle,
@@ -48,6 +50,7 @@ import { type ApkReleaseInfo, triggerDirectApkDownload, usePWAInstall } from '..
 import { buildApiUrl, buildAuthHeaders, isApiConfiguredForCurrentPlatform } from '../lib/apiClient';
 import {
   compressImageToDataUrl,
+  DEFAULT_APP_CONFIG,
   type DonationRecord,
   type DonationStatus,
   FONT_PRESETS,
@@ -57,7 +60,13 @@ import {
   THEME_PRESETS,
   type ThemePresetId,
 } from '../lib/appConfig';
+import {
+  previewAdzanIntroAnnouncement,
+  speakNoticeAnnouncement,
+  unlockMobileAudio,
+} from '../lib/audioEngine';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { setCustomNoticeAudioText } from '../lib/notifications';
 
 export type OwnerTab = 'tampilan' | 'donasi' | 'pengguna' | 'notifikasi';
 
@@ -148,6 +157,15 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
   const [brandMsg, setBrandMsg] = useState('');
   const [brandErr, setBrandErr] = useState('');
 
+  // --- Custom Notice Audio Wording State ---
+  const [adzanIntroInput, setAdzanIntroInput] = useState(config.adzanIntroText);
+  const [noticePrefixInput, setNoticePrefixInput] = useState(config.noticeIntroPrefix);
+  const [noticeSuffixInput, setNoticeSuffixInput] = useState(config.noticeBrandSuffix);
+  const [audioCfgSaving, setAudioCfgSaving] = useState(false);
+  const [audioCfgMsg, setAudioCfgMsg] = useState('');
+  const [audioCfgErr, setAudioCfgErr] = useState('');
+  const [testingAudioKind, setTestingAudioKind] = useState<'adzan' | 'notice' | null>(null);
+
   // --- Donation Settings State ---
   const [donationEnabledInput, setDonationEnabledInput] = useState(config.donationEnabled);
   const [donationTitleInput, setDonationTitleInput] = useState(config.donationTitle);
@@ -201,7 +219,70 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
     setQrisImageInput(config.qrisImageUrl);
     setRunningTextEnabledInput(config.runningTextEnabled);
     setRunningTextInput(config.runningText);
+    setAdzanIntroInput(config.adzanIntroText);
+    setNoticePrefixInput(config.noticeIntroPrefix);
+    setNoticeSuffixInput(config.noticeBrandSuffix);
   }, [config]);
+
+  const handleSaveAudioText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAudioCfgMsg('');
+    setAudioCfgErr('');
+    const trimmedAdzan = adzanIntroInput.trim();
+    if (!trimmedAdzan) {
+      setAudioCfgErr('Kata pengantar audio adzan tidak boleh kosong.');
+      return;
+    }
+    setAudioCfgSaving(true);
+    try {
+      await saveGlobalConfig({
+        adzanIntroText: trimmedAdzan.slice(0, 180),
+        noticeIntroPrefix: noticePrefixInput.trim().slice(0, 120),
+        noticeBrandSuffix: noticeSuffixInput.trim().slice(0, 100),
+      });
+      setAudioCfgMsg(
+        'Kata-kata audio notice berhasil disimpan dan langsung aktif untuk seluruh pengguna Web & APK.',
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menyimpan kata-kata audio notice.';
+      setAudioCfgErr(msg);
+      if (/token|sesi|logout|masuk kembali/i.test(msg)) {
+        setShowTokenHelp(true);
+      }
+    } finally {
+      setAudioCfgSaving(false);
+    }
+  };
+
+  const handlePreviewAdzanAudio = async () => {
+    const previewText = adzanIntroInput.trim() || DEFAULT_APP_CONFIG.adzanIntroText;
+    setTestingAudioKind('adzan');
+    try {
+      await previewAdzanIntroAnnouncement(previewText);
+    } finally {
+      setTestingAudioKind(null);
+    }
+  };
+
+  const handlePreviewNoticeAudio = () => {
+    unlockMobileAudio();
+    const prefix = noticePrefixInput.trim();
+    const suffix = noticeSuffixInput.trim();
+    const sampleCore = 'Pengingat Dzikir Pagi. Jangan lupa luangkan waktu sejenak membaca dzikir pagi';
+    const fullBody = suffix ? `${sampleCore}, ${suffix}.` : `${sampleCore}.`;
+    const spoken = prefix ? `${prefix.replace(/[.!?]+$/, '')}. ${fullBody}` : fullBody;
+    setTestingAudioKind('notice');
+    setCustomNoticeAudioText({ brandSuffix: suffix, introPrefix: prefix });
+    speakNoticeAnnouncement(spoken);
+    globalThis.setTimeout(() => {
+      setCustomNoticeAudioText({
+        brandSuffix: config.noticeBrandSuffix,
+        introPrefix: config.noticeIntroPrefix,
+      });
+      setTestingAudioKind(null);
+    }, 3500);
+  };
 
   const handleSaveBrand = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1055,7 +1136,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                         {preset.swatches.map((hex, i) => (
                           <span
                             key={i}
-                            className="h-6 w-6 rounded-full border border-black/10"
+                            className="h-5 w-5 rounded-full border border-black/15"
                             style={{ backgroundColor: hex }}
                           />
                         ))}
@@ -1064,7 +1145,50 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                         <CheckCircle2 className="h-5 w-5 text-amber-600 shrink-0" />
                       )}
                     </div>
-                    <p className="mt-3 text-sm font-bold text-emerald-950">{preset.name}</p>
+
+                    {/* Mini Live Contrast Preview */}
+                    <div
+                      className="mt-3 rounded-xl border p-2.5 space-y-2"
+                      style={{
+                        backgroundColor: preset.surface,
+                        borderColor: preset.border,
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="text-[11px] font-bold leading-tight truncate"
+                          style={{ color: preset.text }}
+                        >
+                          Contoh Judul Jelas
+                        </span>
+                        <span
+                          className="rounded-md px-1.5 py-0.5 text-[9px] font-bold shrink-0"
+                          style={{
+                            backgroundColor: preset.accent,
+                            color: '#1C1504',
+                          }}
+                        >
+                          Aktif
+                        </span>
+                      </div>
+                      <p
+                        className="text-[10px] leading-snug"
+                        style={{ color: preset.mutedText }}
+                      >
+                        Teks isi terbaca nyaman tanpa silau.
+                      </p>
+                      <span
+                        className="inline-block rounded-lg px-2 py-0.5 text-[9px] font-semibold"
+                        style={{
+                          backgroundColor: preset.primary,
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        Tombol Utama
+                      </span>
+                    </div>
+
+                    <p className="mt-2.5 text-sm font-bold text-emerald-950">{preset.name}</p>
                     <p className="mt-0.5 text-xs text-emerald-900/70">{preset.description}</p>
                   </button>
                 );
@@ -1907,6 +2031,150 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
               <strong>Info penting:</strong> Notice HP real-time berjalan otomatis selama aplikasi/APK terbuka atau aktif di latar belakang dengan koneksi internet. Untuk pemberitahuan saat APK benar-benar ditutup paksa, diperlukan layanan push server tambahan.
             </p>
           </div>
+
+          {/* Global Customizable Notice Audio Wording */}
+          <form
+            onSubmit={handleSaveAudioText}
+            className="rounded-2xl border border-emerald-900/15 bg-white p-5 sm:p-6 space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="font-display text-2xl font-bold text-emerald-950 flex items-center gap-2">
+                <Volume2 className="h-5 w-5 text-amber-600 shrink-0" />
+                <span>Kata-Kata Audio Notice (Global)</span>
+              </h3>
+              <p className="text-xs sm:text-sm text-emerald-900/75">
+                Ubah kalimat suara pengantar Adzan serta kalimat pembuka/akhiran untuk notice ibadah lain (mengaji, doa, hadits). Tersinkron otomatis ke semua pengguna Web &amp; APK.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-semibold text-emerald-950">
+                    Kata Pengantar Audio Adzan
+                  </label>
+                  <button
+                    type="button"
+                    disabled={testingAudioKind !== null}
+                    onClick={() => void handlePreviewAdzanAudio()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-900/15 bg-[#FAFBF9] px-2.5 py-1 text-[11px] font-semibold text-emerald-950 hover:bg-emerald-50 cursor-pointer disabled:opacity-60"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-amber-600" />
+                    <span>{testingAudioKind === 'adzan' ? 'Memutar...' : 'Dengarkan Tes Adzan'}</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={180}
+                  value={adzanIntroInput}
+                  onChange={(e) => setAdzanIntroInput(e.target.value)}
+                  placeholder="Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH"
+                  className="w-full rounded-xl border border-emerald-900/20 px-4 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-emerald-900/65">
+                  Dibacakan tenang setelah suara beduk dan sebelum kumandang adzan dimulai ({adzanIntroInput.length}/180).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-950 mb-1.5">
+                    Kalimat Pembuka Audio Notice Lain (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={noticePrefixInput}
+                    onChange={(e) => setNoticePrefixInput(e.target.value)}
+                    placeholder="Kosongkan jika langsung isi pengingat"
+                    className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-emerald-900/65">
+                    Contoh: &ldquo;Assalamualaikum sahabat hijrah&rdquo; ({noticePrefixInput.length}/120).
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-950 mb-1.5">
+                    Kalimat Akhiran Audio Notice Lain
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={noticeSuffixInput}
+                    onChange={(e) => setNoticeSuffixInput(e.target.value)}
+                    placeholder="dari Aplikasi Luthfi Hijrah"
+                    className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-emerald-900/65">
+                    Ditambahkan di akhir suara pengingat doa, mengaji &amp; hadits ({noticeSuffixInput.length}/100).
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-emerald-900/10 bg-[#FAFBF9] p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold text-emerald-950">Pratinjau Kalimat yang Dibacakan:</p>
+                  <button
+                    type="button"
+                    disabled={testingAudioKind !== null}
+                    onClick={handlePreviewNoticeAudio}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-950 hover:bg-emerald-50 cursor-pointer disabled:opacity-60"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-amber-600" />
+                    <span>{testingAudioKind === 'notice' ? 'Memutar...' : 'Dengarkan Tes Notice'}</span>
+                  </button>
+                </div>
+                <p className="text-xs text-emerald-900/80 leading-relaxed">
+                  <strong>Adzan:</strong> &ldquo;{adzanIntroInput.trim() || DEFAULT_APP_CONFIG.adzanIntroText}&rdquo;
+                </p>
+                <p className="text-xs text-emerald-900/80 leading-relaxed">
+                  <strong>Notice Lain:</strong> &ldquo;
+                  {noticePrefixInput.trim() ? `${noticePrefixInput.trim().replace(/[.!?]+$/, '')}. ` : ''}
+                  Pengingat Dzikir Pagi. Jangan lupa luangkan waktu sejenak membaca dzikir pagi
+                  {noticeSuffixInput.trim() ? `, ${noticeSuffixInput.trim()}.` : '.'}
+                  &rdquo;
+                </p>
+              </div>
+            </div>
+
+            {audioCfgMsg && (
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900">
+                {audioCfgMsg}
+              </div>
+            )}
+            {audioCfgErr && (
+              <div className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+                {audioCfgErr}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAdzanIntroInput(DEFAULT_APP_CONFIG.adzanIntroText);
+                  setNoticePrefixInput(DEFAULT_APP_CONFIG.noticeIntroPrefix);
+                  setNoticeSuffixInput(DEFAULT_APP_CONFIG.noticeBrandSuffix);
+                  setAudioCfgMsg('');
+                  setAudioCfgErr('');
+                }}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-emerald-900/20 bg-white px-4 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Kembalikan Default</span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={audioCfgSaving}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#044E3B] px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:bg-[#065F46] cursor-pointer disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                <span>{audioCfgSaving ? 'Menyimpan...' : 'Simpan Teks Audio Notice'}</span>
+              </button>
+            </div>
+          </form>
 
           <div className="rounded-2xl border border-emerald-900/15 bg-white p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-3">

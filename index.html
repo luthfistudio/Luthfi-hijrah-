@@ -23,8 +23,8 @@
   <body class="bg-[#044E3B] text-[#10211B] antialiased selection:bg-emerald-900 selection:text-amber-200">
     <div id="root">
       <div id="lh-boot-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#044E3B;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
-        <div style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.75);">
-          <div style="font-size:20px;font-weight:700;letter-spacing:0.12em;color:#FDE68A;">LUTHFI HIJRAH</div>
+        <div id="lh-boot-card" style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.75);">
+          <div id="lh-boot-name" style="font-size:20px;font-weight:700;letter-spacing:0.12em;color:#FDE68A;text-transform:uppercase;">LUTHFI HIJRAH</div>
           <div id="lh-boot-status" style="margin-top:8px;font-size:13px;color:#D1FAE5;">Menyiapkan ruang ibadah...</div>
         </div>
       </div>
@@ -32,6 +32,37 @@
     <script>
       (function () {
         window.__lhLastError = '';
+        var cachedBootName = 'Luthfi Hijrah';
+        try {
+          var rawCfg = localStorage.getItem('luthfi_hijrah_global_config');
+          if (rawCfg) {
+            var parsedCfg = JSON.parse(rawCfg);
+            if (parsedCfg && typeof parsedCfg.appName === 'string' && parsedCfg.appName.trim()) {
+              cachedBootName = parsedCfg.appName.trim().slice(0, 60);
+              var nameEl = document.getElementById('lh-boot-name');
+              if (nameEl) nameEl.textContent = cachedBootName;
+              document.title = cachedBootName + " — Sahabat Ibadah & Al-Qur'an Modern";
+            }
+            var themeColors = {
+              emerald: { bg: '#044E3B', card: 'rgba(2,44,34,0.78)' },
+              'teal-gold': { bg: '#0C5257', card: 'rgba(7,50,54,0.78)' },
+              'royal-blue': { bg: '#1B365D', card: 'rgba(15,32,56,0.78)' },
+              midnight: { bg: '#0B1613', card: 'rgba(18,36,31,0.88)' },
+              'sand-amber': { bg: '#56341C', card: 'rgba(54,31,16,0.78)' },
+              rosewood: { bg: '#5A1F31', card: 'rgba(56,18,30,0.78)' }
+            };
+            var t = parsedCfg && themeColors[parsedCfg.themeId];
+            if (t) {
+              var splashEl = document.getElementById('lh-boot-splash');
+              var cardEl = document.getElementById('lh-boot-card');
+              if (splashEl) splashEl.style.background = t.bg;
+              if (cardEl) cardEl.style.background = t.card;
+              document.body.style.backgroundColor = t.bg;
+            }
+          }
+        } catch (err) {
+          // Abaikan jika penyimpanan lokal tidak tersedia
+        }
         if (typeof Object.hasOwn !== 'function') {
           Object.hasOwn = function (obj, prop) {
             return Object.prototype.hasOwnProperty.call(obj, prop);
@@ -88,7 +119,7 @@
 
         setTimeout(function () {
           if (document.getElementById('lh-boot-splash')) {
-            showBootError('Aplikasi terlalu lama memuat. Silakan coba Muat Ulang, atau hapus cache/data aplikasi Luthfi Hijrah lalu buka kembali.');
+            showBootError('Aplikasi terlalu lama memuat. Silakan coba Muat Ulang, atau hapus cache/data aplikasi ' + cachedBootName + ' lalu buka kembali.');
           }
         }, 12000);
       })();
