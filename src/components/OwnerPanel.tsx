@@ -833,10 +833,13 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
               Buka <strong>Firebase Console</strong> → pilih project <strong>hallowed-dynamo-7drm3</strong> → menu <strong>Firestore Database</strong> (pilih database <code>ai-studio-5e7ee474-a7ba-4eeb-befe-8e719e06ed64</code>).
             </li>
             <li>
-              Buat/buka koleksi bernama <strong>admins</strong>, lalu buat dokumen baru dengan <strong>Document ID</strong> persis sama seperti UID di atas.
+              <strong>Penting:</strong> Ketuk <strong>ikon Rumah (🏠)</strong> di paling kiri atas daftar database agar kembali ke halaman paling luar (<strong>root</strong>). <em>Jangan</em> klik &ldquo;Start collection&rdquo; di dalam dokumen <code>users/{'{UID}'}</code>!
             </li>
             <li>
-              Tambahkan field <code>active</code> (tipe <strong>boolean</strong>, nilai <strong>true</strong>), lalu simpan.
+              Di halaman paling luar (path hanya <code>🏠</code>), klik <strong>+ Start collection</strong> → ketik <strong>admins</strong> → buat dokumen dengan <strong>Document ID</strong> persis sama seperti UID di atas (hasil akhir path harus: <code>/admins/{uid || '{UID}'}</code>).
+            </li>
+            <li>
+              Tambahkan field <code>active</code> (tipe <strong>boolean</strong>, nilai <strong>true</strong>), lalu klik <strong>Save</strong>. Setelah itu tekan tombol <strong>Cek Ulang Status Owner</strong> di bawah.
             </li>
           </ol>
 

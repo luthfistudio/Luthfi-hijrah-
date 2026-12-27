@@ -2,16 +2,18 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import type { CityOption } from '../data/cities';
+import { getAdzanIntroText } from './audioEngine';
 import {
   appendBrandSuffix,
+  getNoticeIntroPrefix,
   getRandomHadithNoticeSample,
   pickReactionForNotice,
   type MascotReactionName,
   type ReminderSettings,
 } from './notifications';
 
-export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v3';
-export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v4';
+export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v4';
+export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v5';
 export const OWNER_ALERT_CHANNEL_ID = 'luthfi-owner-alerts-v1';
 
 const SCHEDULED_ID_MIN = 1001;
@@ -99,7 +101,7 @@ async function ensureChannelsCreated(): Promise<void> {
       id: REMINDER_CHANNEL_ID,
       name: 'Pengingat Ibadah, Hadits & Doa',
       description: 'Notifikasi dan suara pengingat ibadah dari Aplikasi Luthfi Hijrah.',
-      importance: 4,
+      importance: 5,
       visibility: 1,
       sound: 'reminder_chime.wav',
       vibration: true,
@@ -302,14 +304,18 @@ export async function buildUpcomingReminderEntries(
         : []),
     ];
 
+    const customPrefix = getNoticeIntroPrefix();
     for (const item of dailyReminders) {
       if (!item.enabled) continue;
       const at = buildDailyDate(targetDay, item.hhmm);
       if (at.getTime() > nowMs + 5000) {
+        const fullBody = customPrefix
+          ? `${customPrefix.replace(/[.!?]+$/, '')}. ${item.body}`
+          : item.body;
         list.push({
           atMs: at.getTime(),
           title: item.title,
-          body: item.body,
+          body: fullBody,
           reaction: item.reaction,
         });
       }
@@ -365,8 +371,7 @@ export async function syncNativeAdzanSchedule(
         ];
         for (const p of prayerList) {
           if (p.at.getTime() > nowMs + 5000) {
-            const adzanBody =
-              'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH.';
+            const adzanBody = `${getAdzanIntroText().replace(/[.!?]+$/, '')}.`;
             notifications.push({
               id: nextId++,
               title: `Waktu Sholat ${p.label} — ${city.name}`,

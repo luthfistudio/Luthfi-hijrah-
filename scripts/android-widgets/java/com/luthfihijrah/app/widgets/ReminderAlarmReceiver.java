@@ -19,7 +19,8 @@ import com.luthfihijrah.app.R;
 public class ReminderAlarmReceiver extends BroadcastReceiver {
   public static final String ACTION_TRIGGER_REMINDER = "com.luthfihijrah.app.ACTION_TRIGGER_REMINDER";
   public static final String ACTION_STOP_REMINDER = "com.luthfihijrah.app.ACTION_STOP_REMINDER";
-  public static final String FALLBACK_CHANNEL_ID = "luthfi-ibadah-reminder-v4";
+  public static final String FALLBACK_CHANNEL_ID = "luthfi-ibadah-reminder-v5";
+  public static final String COPY_CHANNEL_ID = "luthfi-reminder-copy-v1";
 
   @Override
   public void onReceive(Context context, Intent intent) {
@@ -157,6 +158,60 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         builder.setSound(soundUri);
         builder.setPriority(Notification.PRIORITY_HIGH);
+      }
+
+      nm.notify(notifId, builder.build());
+    } catch (Exception ignored) {
+    }
+  }
+
+  public static void postSilentCopyNotification(
+      Context ctx, int notifId, String title, String body, String reaction) {
+    try {
+      NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm == null) return;
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (nm.getNotificationChannel(COPY_CHANNEL_ID) == null) {
+          NotificationChannel ch = new NotificationChannel(
+              COPY_CHANNEL_ID,
+              "Riwayat Pengingat Ibadah",
+              NotificationManager.IMPORTANCE_HIGH);
+          ch.setDescription("Menampilkan kartu pengingat ibadah saat audio pengingat dibacakan.");
+          ch.setSound(null, null);
+          ch.enableVibration(true);
+          ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+          nm.createNotificationChannel(ch);
+        }
+      }
+
+      Intent openIntent = new Intent(ctx, MainActivity.class);
+      openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+      int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        flags |= PendingIntent.FLAG_IMMUTABLE;
+      }
+      PendingIntent pi = PendingIntent.getActivity(ctx, notifId, openIntent, flags);
+
+      Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+          ? new Notification.Builder(ctx, COPY_CHANNEL_ID)
+          : new Notification.Builder(ctx);
+
+      builder
+          .setSmallIcon(R.drawable.ic_stat_adzan)
+          .setContentTitle(title)
+          .setContentText(body)
+          .setStyle(new Notification.BigTextStyle().bigText(body))
+          .setContentIntent(pi)
+          .setOnlyAlertOnce(true)
+          .setAutoCancel(true);
+
+      int iconRes = ReminderPlaybackService.resolveReactionDrawable(ctx, reaction);
+      if (iconRes != 0) {
+        try {
+          builder.setLargeIcon(BitmapFactory.decodeResource(ctx.getResources(), iconRes));
+        } catch (Exception ignored) {
+        }
       }
 
       nm.notify(notifId, builder.build());

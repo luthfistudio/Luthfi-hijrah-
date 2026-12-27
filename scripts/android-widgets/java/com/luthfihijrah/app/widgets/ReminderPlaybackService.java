@@ -67,11 +67,7 @@ public class ReminderPlaybackService extends Service {
     if (clean.isEmpty()) {
       return "Pengingat ibadah, " + BRAND_SUFFIX + ".";
     }
-    if (clean.toLowerCase(Locale.US).contains("dari aplikasi luthfi hijrah")) {
-      return clean;
-    }
-    String withoutDot = clean.replaceAll("[.!?]+$", "");
-    return withoutDot + ", " + BRAND_SUFFIX + ".";
+    return clean;
   }
 
   public static int resolveReactionDrawable(Context ctx, String reaction) {
@@ -109,16 +105,16 @@ public class ReminderPlaybackService extends Service {
     } catch (Exception ignored) {
     }
 
-    // Post persistent notification copy so reminder remains visible after audio finishes
-    ReminderAlarmReceiver.postFallbackChimeNotification(this, notifId, title, body, reaction);
+    // Post silent persistent copy so reminder stays visible without fighting MediaPlayer/TTS audio focus
+    ReminderAlarmReceiver.postSilentCopyNotification(this, notifId, title, body, reaction);
 
     cleanupPlayersOnly();
     stopped = false;
     final int myToken = ++sessionToken;
 
     audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-    if (audioManager != null && audioManager.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
-      // Respect silent/vibrate mode while keeping notification visible
+    if (audioManager != null && audioManager.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
+      // Respect strict Silent mode while keeping notification visible
       stopPlaybackAndExit(false);
       return START_NOT_STICKY;
     }
@@ -184,10 +180,23 @@ public class ReminderPlaybackService extends Service {
     return builder.build();
   }
 
+  private boolean shouldUseAlarmStream() {
+    if (audioManager == null) return true;
+    try {
+      int musicVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+      return musicVol <= 0;
+    } catch (Exception ignored) {
+      return false;
+    }
+  }
+
   private AudioAttributes buildMediaSpeechAttrs() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      int usage = shouldUseAlarmStream()
+          ? AudioAttributes.USAGE_ALARM
+          : AudioAttributes.USAGE_MEDIA;
       return new AudioAttributes.Builder()
-          .setUsage(AudioAttributes.USAGE_MEDIA)
+          .setUsage(usage)
           .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
           .build();
     }
@@ -299,12 +308,16 @@ public class ReminderPlaybackService extends Service {
       MediaPlayer mp = new MediaPlayer();
       mediaPlayer = mp;
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        int usage = shouldUseAlarmStream()
+            ? AudioAttributes.USAGE_ALARM
+            : AudioAttributes.USAGE_MEDIA;
         mp.setAudioAttributes(new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setUsage(usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build());
       } else {
-        mp.setAudioStreamType(AudioManager.STREAM_NOTIFICATION);
+        mp.setAudioStreamType(
+            shouldUseAlarmStream() ? AudioManager.STREAM_ALARM : AudioManager.STREAM_MUSIC);
       }
       AssetFileDescriptor afd = getResources().openRawResourceFd(R.raw.reminder_chime);
       if (afd == null) {

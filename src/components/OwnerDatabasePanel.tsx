@@ -1108,7 +1108,7 @@ export const OwnerDatabasePanel: React.FC = () => {
                 <p className="text-[11px] font-bold text-amber-700 uppercase">Langkah 3</p>
                 <p className="font-bold text-emerald-950">Buat Dokumen admins/{'{UID}'}</p>
                 <p className="text-emerald-900/80 leading-relaxed">
-                  Salin UID Anda di bawah, buka <strong>Firebase Console</strong> → koleksi <code className="font-mono">admins</code> → Add document dengan ID = UID, field <code className="font-mono">active: true</code> (boolean) dan <code className="font-mono">note: &quot;Owner&quot;</code> (string).
+                  Salin UID Anda di bawah, buka <strong>Firebase Console</strong>, ketuk <strong>ikon Rumah (🏠) paling luar</strong> (jangan di dalam <code className="font-mono">users/{'{UID}'}</code>!), lalu buat koleksi <code className="font-mono">admins</code> → ID dokumen = UID → field <code className="font-mono">active: true</code> (boolean) dan <code className="font-mono">note: &quot;Owner&quot;</code> (string). Path wajib: <code className="font-mono">/admins/{'{UID}'}</code>.
                 </p>
               </div>
               <div className="rounded-xl border border-emerald-900/10 bg-[#FAFBF9] p-4 space-y-1.5">

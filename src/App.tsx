@@ -39,9 +39,11 @@ import { useAuth } from './contexts/AuthContext';
 import { useOwnerRealtimeAlerts } from './hooks/useOwnerRealtimeAlerts';
 import { ADZAN_TRACKS, CITIES, type CityOption } from './data/cities';
 import {
+  getAdzanIntroText,
   initMobileAudioUnlockListener,
   isAudioContextActive,
   playAdzanNowOnly,
+  speakNoticeAnnouncement,
   stopAdzanSequence,
   triggerFullAdzanSequence,
   unlockMobileAudio,
@@ -290,7 +292,45 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [activeTrack.url, autoAdzanEnabled, bedukEnabled, reminders, selectedCity]);
+  }, [
+    activeTrack.url,
+    autoAdzanEnabled,
+    bedukEnabled,
+    config.adzanIntroText,
+    config.noticeBrandSuffix,
+    config.noticeIntroPrefix,
+    reminders,
+    selectedCity,
+  ]);
+
+  // Play spoken/chime audio immediately when a scheduled reminder arrives while the app is open on Android APK
+  useEffect(() => {
+    if (!isNativeMobileApp()) return;
+    let disposed = false;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void import('@capacitor/local-notifications').then(async ({ LocalNotifications }) => {
+      if (disposed) return;
+      try {
+        handle = await LocalNotifications.addListener('localNotificationReceived', (notif) => {
+          const title = String(notif.title || '').trim();
+          const body = String(notif.body || '').trim();
+          const channelId = String(notif.channelId || '');
+          // Skip owner alerts (already chimed) and adzan (handled by AdzanPlaybackService / triggerAdzanWithHandlers)
+          if (channelId.includes('owner') || channelId.includes('adzan')) return;
+          if (!title && !body) return;
+          speakNoticeAnnouncement(`${title}. ${body}`);
+        });
+      } catch {
+        // ignore if plugin unavailable
+      }
+    });
+    return () => {
+      disposed = true;
+      if (handle) {
+        void handle.remove().catch(() => undefined);
+      }
+    };
+  }, []);
 
   // Sync selected city to Android native Home Screen Widgets
   useEffect(() => {
@@ -570,7 +610,7 @@ export default function App() {
           continue;
         }
         const title = `Waktu Sholat ${p.key} — ${selectedCity.name}`;
-        const body = 'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH.';
+        const body = `${getAdzanIntroText().replace(/[.!?]+$/, '')}.`;
         const audioReadyInApp = isAudioContextActive();
         // On web/older APK: keep native notification audible unless WebAudio is truly active & not blocked
         const shouldSilenceNotice = !isNativeMobileApp() && autoAdzanEnabled && audioReadyInApp;
