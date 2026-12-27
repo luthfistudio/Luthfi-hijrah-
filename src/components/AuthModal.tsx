@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import { useAuth } from '../contexts/AuthContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
@@ -18,6 +19,7 @@ interface AuthModalProps {
   open: boolean;
   onClose: () => void;
   isOwner?: boolean;
+  ownerAlertCount?: number;
   onOpenOwner?: () => void;
   onOpenReminders?: () => void;
   batterySaver?: boolean;
@@ -77,11 +79,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   onClose,
   isOwner,
+  ownerAlertCount = 0,
   onOpenOwner,
   onOpenReminders,
   batterySaver = false,
   onToggleBatterySaver,
 }) => {
+  const { config } = useAppConfig();
   const { user, updateUsernameProfile, updateProfilePhoto, updateWhatsAppNumber, logout } = useAuth();
   const { canDownloadApk, downloadApk, resetDownloadAvailability } = usePWAInstall();
   const [usernameInput, setUsernameInput] = useState(user?.username || '');
@@ -186,7 +190,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="flex items-center justify-between border-b border-emerald-900/10 bg-[#044E3B] px-6 py-4 text-white">
           <div>
             <h2 className="font-display text-2xl font-bold text-amber-100">
-              Profil Akun Luthfi Hijrah
+              Profil Akun {config.appName}
             </h2>
             <p className="text-xs text-emerald-100/80 mt-0.5">
               {isOwner
@@ -417,7 +421,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {isOwner && onOpenOwner && (
               <div className="space-y-2">
                 <div className="rounded-xl border border-amber-500/30 bg-amber-50/70 px-3.5 py-2 text-xs text-emerald-950">
-                  <span className="font-semibold">Tersinkron Database Owner</span> · Seluruh akun jamaah aktif dapat dipantau di panel khusus.
+                  <span className="font-semibold">Akses Panel Owner (Web &amp; APK)</span> · Kelola tema, donasi, notice HP, dan seluruh akun jamaah.
                 </div>
                 <button
                   type="button"
@@ -425,10 +429,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onClose();
                     onOpenOwner();
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 py-2.5 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors cursor-pointer"
+                  className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-50 py-2.5 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors cursor-pointer"
                 >
                   <ShieldCheck className="h-4 w-4 text-amber-700" />
-                  <span>Buka Database Pengguna (Owner)</span>
+                  <span>Buka Panel Owner</span>
+                  {ownerAlertCount > 0 && (
+                    <span className="ml-1 inline-flex items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      {ownerAlertCount}
+                    </span>
+                  )}
                 </button>
               </div>
             )}

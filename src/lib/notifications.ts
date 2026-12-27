@@ -1,9 +1,19 @@
-import { playSoftReminderChime } from './audioEngine';
+import { playSoftReminderChime, speakNoticeAnnouncement } from './audioEngine';
 import {
   ensureNativeNotificationPermission,
   isNativeMobileApp,
   sendImmediateNativeNotification,
 } from './nativeAdzanScheduler';
+
+export const NOTICE_BRAND_SUFFIX = 'dari Aplikasi Luthfi Hijrah';
+
+export function appendBrandSuffix(body: string): string {
+  const clean = body.replace(/\s+/g, ' ').trim();
+  if (!clean) return `Pengingat ibadah, ${NOTICE_BRAND_SUFFIX}.`;
+  if (/dari aplikasi luthfi hijrah/i.test(clean)) return clean;
+  const withoutTrailing = clean.replace(/[.!?]+$/, '');
+  return `${withoutTrailing}, ${NOTICE_BRAND_SUFFIX}.`;
+}
 
 export type MascotReactionName =
   | 'adzan'
@@ -240,7 +250,7 @@ export async function dispatchRandomHadithNotification(
 ): Promise<{ sent: boolean; title: string; body: string }> {
   const sample = await getRandomHadithNoticeSample();
   const title = `Hadits ${slot} — ${sample.narrator}`;
-  const body = `"${truncateNoticeText(sample.translation)}" (${sample.book})`;
+  const body = appendBrandSuffix(`"${truncateNoticeText(sample.translation)}" (${sample.book})`);
   const sent = await dispatchIslamicNotification(
     title,
     body,
@@ -277,27 +287,38 @@ export async function dispatchIslamicNotification(
   tag?: string,
   options?: {
     silent?: boolean;
-    channel?: 'adzan' | 'reminder';
+    channel?: 'adzan' | 'reminder' | 'owner';
     reaction?: MascotReactionName;
+    extra?: Record<string, string>;
   },
 ): Promise<boolean> {
+  const isAdzan = options?.channel === 'adzan';
+  const isOwnerAlert = options?.channel === 'owner';
+  const finalBody =
+    isAdzan || isOwnerAlert ? body.replace(/\s+/g, ' ').trim() : appendBrandSuffix(body);
+
   if (!options?.silent) {
-    playSoftReminderChime();
+    if (isAdzan || isOwnerAlert) {
+      playSoftReminderChime();
+    } else {
+      speakNoticeAnnouncement(`${title}. ${finalBody}`);
+    }
   }
 
   const reaction = pickReactionForNotice(
     title,
     tag,
-    options?.reaction || (options?.channel === 'adzan' ? 'adzan' : undefined),
+    options?.reaction || (isAdzan ? 'adzan' : undefined),
   );
   const iconUrl = `/images/reactions/reaction_${reaction}.png`;
 
   // Inside native Android APK (where Web Service Worker is stripped), post a real Android status-bar/heads-up notification
   if (isNativeMobileApp()) {
-    return sendImmediateNativeNotification(title, body, {
+    return sendImmediateNativeNotification(title, finalBody, {
       channel: options?.channel || 'reminder',
       silent: options?.silent,
       reaction,
+      extra: options?.extra,
     });
   }
 
@@ -313,7 +334,7 @@ export async function dispatchIslamicNotification(
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg) {
         await reg.showNotification(title, {
-          body,
+          body: finalBody,
           icon: iconUrl,
           badge: '/pwa-192x192.png',
           tag: tag || 'luthfi-hijrah-reminder',
@@ -324,7 +345,7 @@ export async function dispatchIslamicNotification(
       }
     }
     new Notification(title, {
-      body,
+      body: finalBody,
       icon: iconUrl,
       tag: tag || 'luthfi-hijrah-reminder',
     });

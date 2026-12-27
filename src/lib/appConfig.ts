@@ -1,0 +1,529 @@
+export type ThemePresetId =
+  | 'emerald'
+  | 'midnight'
+  | 'teal-gold'
+  | 'royal-blue'
+  | 'sand-amber'
+  | 'rosewood';
+
+export type FontPresetId = 'jakarta' | 'poppins' | 'nunito' | 'lora' | 'serif';
+
+export type DonationMethod = 'qris' | 'dana';
+export type DonationStatus = 'pending' | 'verified' | 'rejected';
+
+export interface ThemePreset {
+  id: ThemePresetId;
+  name: string;
+  description: string;
+  primary: string;
+  primaryHover: string;
+  primaryDark: string;
+  primaryDeep: string;
+  accent: string;
+  accentDark: string;
+  bg: string;
+  surface: string;
+  softBg: string;
+  text: string;
+  swatches: [string, string, string];
+}
+
+export interface FontPreset {
+  id: FontPresetId;
+  name: string;
+  description: string;
+  sansFamily: string;
+  displayFamily: string;
+  sampleText: string;
+}
+
+export interface AppGlobalConfig {
+  appName: string;
+  appTagline: string;
+  themeId: ThemePresetId;
+  fontId: FontPresetId;
+  donationEnabled: boolean;
+  donationTitle: string;
+  donationDescription: string;
+  donationMinAmount: number;
+  danaNumber: string;
+  danaAccountName: string;
+  qrisImageUrl: string;
+  qrisMerchantName: string;
+  runningTextEnabled: boolean;
+  runningText: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface DonationRecord {
+  id: string;
+  uid: string;
+  donorName: string;
+  amount: number;
+  method: DonationMethod;
+  message: string;
+  proofImageUrl: string;
+  status: DonationStatus;
+  adminNote: string;
+  createdAt: string;
+  updatedAt: string;
+  source?: 'firestore' | 'server';
+}
+
+export interface DonorBoardEntry {
+  id: string;
+  donorName: string;
+  amount: number;
+  method: DonationMethod;
+  message: string;
+  verifiedAt: string;
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  donorName: string;
+  totalAmount: number;
+  donationCount: number;
+  latestMessage: string;
+  latestVerifiedAt: string;
+}
+
+export interface GlobalChatMessage {
+  id: string;
+  uid: string;
+  authorName: string;
+  authorBadge: 'owner' | 'donor' | 'member';
+  text: string;
+  createdAt: string;
+  source?: 'firestore' | 'server';
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'emerald',
+    name: 'Zamrud Klasik',
+    description: 'Hijau zamrud masjid & emas hangat (Default)',
+    primary: '#044E3B',
+    primaryHover: '#065F46',
+    primaryDark: '#022C22',
+    primaryDeep: '#021D15',
+    accent: '#D4AF37',
+    accentDark: '#B45309',
+    bg: '#F7F8F6',
+    surface: '#FFFFFF',
+    softBg: '#FAFBF9',
+    text: '#10211B',
+    swatches: ['#044E3B', '#D4AF37', '#F7F8F6'],
+  },
+  {
+    id: 'teal-gold',
+    name: 'Toska Madinah',
+    description: 'Toska jernih menenangkan dengan sentuhan emas',
+    primary: '#0F5E63',
+    primaryHover: '#11747A',
+    primaryDark: '#083A3E',
+    primaryDeep: '#052528',
+    accent: '#D9A441',
+    accentDark: '#A16207',
+    bg: '#F4F9F9',
+    surface: '#FFFFFF',
+    softBg: '#EFF6F6',
+    text: '#0F2526',
+    swatches: ['#0F5E63', '#D9A441', '#F4F9F9'],
+  },
+  {
+    id: 'royal-blue',
+    name: 'Biru Haramain',
+    description: 'Biru safir elegan penuh ketenangan malam',
+    primary: '#1E3A5F',
+    primaryHover: '#264B7A',
+    primaryDark: '#10233D',
+    primaryDeep: '#0A1729',
+    accent: '#E0B454',
+    accentDark: '#B45309',
+    bg: '#F4F7FB',
+    surface: '#FFFFFF',
+    softBg: '#EEF3F9',
+    text: '#102033',
+    swatches: ['#1E3A5F', '#E0B454', '#F4F7FB'],
+  },
+  {
+    id: 'midnight',
+    name: 'Malam Qiyamul',
+    description: 'Gelap kehijauan lembut untuk kenyamanan mata',
+    primary: '#0B3B32',
+    primaryHover: '#115245',
+    primaryDark: '#06211C',
+    primaryDeep: '#041613',
+    accent: '#E5C158',
+    accentDark: '#CA8A04',
+    bg: '#0D1916',
+    surface: '#142621',
+    softBg: '#10201C',
+    text: '#ECFDF5',
+    swatches: ['#0D1916', '#142621', '#E5C158'],
+  },
+  {
+    id: 'sand-amber',
+    name: 'Pasir Nabawi',
+    description: 'Nuansa kayu & pasir hangat khas Timur Tengah',
+    primary: '#5C3A21',
+    primaryHover: '#754A2B',
+    primaryDark: '#3B2313',
+    primaryDeep: '#26160C',
+    accent: '#C98A2E',
+    accentDark: '#92400E',
+    bg: '#FAF6F0',
+    surface: '#FFFFFF',
+    softBg: '#F5EFE6',
+    text: '#2B1B10',
+    swatches: ['#5C3A21', '#C98A2E', '#FAF6F0'],
+  },
+  {
+    id: 'rosewood',
+    name: 'Marun Andalusia',
+    description: 'Marun anggun terinspirasi arsitektur Alhambra',
+    primary: '#5B2333',
+    primaryHover: '#732D42',
+    primaryDark: '#3A1420',
+    primaryDeep: '#260C14',
+    accent: '#D4A853',
+    accentDark: '#A16207',
+    bg: '#FAF5F6',
+    surface: '#FFFFFF',
+    softBg: '#F5ECEF',
+    text: '#2D141C',
+    swatches: ['#5B2333', '#D4A853', '#FAF5F6'],
+  },
+];
+
+export const FONT_PRESETS: FontPreset[] = [
+  {
+    id: 'jakarta',
+    name: 'Jakarta Modern',
+    description: 'Bersih, rapi, dan nyaman dibaca di HP (Default)',
+    sansFamily: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+    displayFamily: '"Cormorant Garamond", Georgia, serif',
+    sampleText: 'Bismillahirrahmanirrahim · Sahabat Ibadah',
+  },
+  {
+    id: 'poppins',
+    name: 'Poppins Bulat',
+    description: 'Tegas, modern, dan ramah di layar kecil',
+    sansFamily: '"Poppins", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+    displayFamily: '"Poppins", "Plus Jakarta Sans", ui-sans-serif, sans-serif',
+    sampleText: 'Bismillahirrahmanirrahim · Sahabat Ibadah',
+  },
+  {
+    id: 'nunito',
+    name: 'Nunito Lembut',
+    description: 'Ringan, santai, cocok untuk membaca cerita nabi',
+    sansFamily: '"Nunito", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
+    displayFamily: '"Lora", Georgia, serif',
+    sampleText: 'Bismillahirrahmanirrahim · Sahabat Ibadah',
+  },
+  {
+    id: 'lora',
+    name: 'Lora Editorial',
+    description: 'Elegan seperti mushaf cetak dan buku klasik',
+    sansFamily: '"Lora", Georgia, serif',
+    displayFamily: '"Cormorant Garamond", "Lora", Georgia, serif',
+    sampleText: 'Bismillahirrahmanirrahim · Sahabat Ibadah',
+  },
+  {
+    id: 'serif',
+    name: 'Merriweather Klasik',
+    description: 'Huruf serif tebal berwibawa dan sangat jelas',
+    sansFamily: '"Merriweather", Georgia, serif',
+    displayFamily: '"Cormorant Garamond", "Merriweather", Georgia, serif',
+    sampleText: 'Bismillahirrahmanirrahim · Sahabat Ibadah',
+  },
+];
+
+export const MIN_DONATION_AMOUNT = 10000;
+export const DONATION_PRESET_AMOUNTS = [10000, 25000, 50000, 100000, 250000, 500000];
+export const MAX_QRIS_IMAGE_CHARS = 220000;
+export const MAX_PROOF_IMAGE_CHARS = 280000;
+
+export const DEFAULT_APP_CONFIG: AppGlobalConfig = {
+  appName: 'Luthfi Hijrah',
+  appTagline: "Sahabat Ibadah Harian, Al-Qur'an 114 Surah, Hadits & Panduan Mengaji",
+  themeId: 'emerald',
+  fontId: 'jakarta',
+  donationEnabled: true,
+  donationTitle: 'Infaq & Donasi Dukungan Aplikasi',
+  donationDescription:
+    'Bantu pengembangan dan perawatan aplikasi ibadah agar tetap gratis, bebas iklan, dan bermanfaat bagi semakin banyak umat. Nominal mulai Rp 10.000 seikhlasnya.',
+  donationMinAmount: MIN_DONATION_AMOUNT,
+  danaNumber: '',
+  danaAccountName: 'Owner Luthfi Hijrah',
+  qrisImageUrl: '',
+  qrisMerchantName: 'Luthfi Hijrah',
+  runningTextEnabled: true,
+  runningText:
+    'Mari beramal jariyah & dukung pengembangan aplikasi ibadah mulai Rp 10.000 melalui tab Donasi (QRIS & DANA). Jazakallahu khairan kepada seluruh donatur!',
+  updatedAt: '',
+};
+
+export function isValidThemeId(val: unknown): val is ThemePresetId {
+  return THEME_PRESETS.some((p) => p.id === val);
+}
+
+export function isValidFontId(val: unknown): val is FontPresetId {
+  return FONT_PRESETS.some((p) => p.id === val);
+}
+
+export function getThemePreset(id: ThemePresetId): ThemePreset {
+  return THEME_PRESETS.find((p) => p.id === id) || THEME_PRESETS[0];
+}
+
+export function getFontPreset(id: FontPresetId): FontPreset {
+  return FONT_PRESETS.find((p) => p.id === id) || FONT_PRESETS[0];
+}
+
+export function isSafeImageUrl(url: string, maxChars = MAX_PROOF_IMAGE_CHARS): boolean {
+  if (!url) return true;
+  if (url.length > maxChars) return false;
+  if (/^https:\/\/[^\s<>"]+$/i.test(url)) return true;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return true;
+  return false;
+}
+
+export function sanitizeAppConfig(raw: Partial<AppGlobalConfig> | null | undefined): AppGlobalConfig {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_APP_CONFIG };
+  }
+  const cleanName =
+    typeof raw.appName === 'string' && raw.appName.trim().length > 0
+      ? raw.appName.trim().slice(0, 60)
+      : DEFAULT_APP_CONFIG.appName;
+  const cleanTagline =
+    typeof raw.appTagline === 'string'
+      ? raw.appTagline.trim().slice(0, 140)
+      : DEFAULT_APP_CONFIG.appTagline;
+  const cleanTheme: ThemePresetId = isValidThemeId(raw.themeId) ? raw.themeId : 'emerald';
+  const cleanFont: FontPresetId = isValidFontId(raw.fontId) ? raw.fontId : 'jakarta';
+  const rawMin = Number(raw.donationMinAmount);
+  const cleanMin =
+    Number.isFinite(rawMin) && rawMin >= MIN_DONATION_AMOUNT && rawMin <= 100000000
+      ? Math.round(rawMin)
+      : MIN_DONATION_AMOUNT;
+  const qrisRaw = typeof raw.qrisImageUrl === 'string' ? raw.qrisImageUrl.trim() : '';
+  const cleanQris = isSafeImageUrl(qrisRaw, MAX_QRIS_IMAGE_CHARS) ? qrisRaw : '';
+
+  return {
+    appName: cleanName,
+    appTagline: cleanTagline || DEFAULT_APP_CONFIG.appTagline,
+    themeId: cleanTheme,
+    fontId: cleanFont,
+    donationEnabled: typeof raw.donationEnabled === 'boolean' ? raw.donationEnabled : true,
+    donationTitle:
+      typeof raw.donationTitle === 'string' && raw.donationTitle.trim()
+        ? raw.donationTitle.trim().slice(0, 80)
+        : DEFAULT_APP_CONFIG.donationTitle,
+    donationDescription:
+      typeof raw.donationDescription === 'string'
+        ? raw.donationDescription.trim().slice(0, 400)
+        : DEFAULT_APP_CONFIG.donationDescription,
+    donationMinAmount: cleanMin,
+    danaNumber:
+      typeof raw.danaNumber === 'string'
+        ? raw.danaNumber.trim().replace(/[^\d+\-\s]/g, '').slice(0, 32)
+        : '',
+    danaAccountName:
+      typeof raw.danaAccountName === 'string'
+        ? raw.danaAccountName.trim().slice(0, 80)
+        : DEFAULT_APP_CONFIG.danaAccountName,
+    qrisImageUrl: cleanQris,
+    qrisMerchantName:
+      typeof raw.qrisMerchantName === 'string'
+        ? raw.qrisMerchantName.trim().slice(0, 80)
+        : cleanName,
+    runningTextEnabled:
+      typeof raw.runningTextEnabled === 'boolean' ? raw.runningTextEnabled : true,
+    runningText:
+      typeof raw.runningText === 'string' && raw.runningText.trim()
+        ? raw.runningText.trim().slice(0, 260)
+        : DEFAULT_APP_CONFIG.runningText,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy.slice(0, 128) : undefined,
+  };
+}
+
+export function aggregateLeaderboard(entries: DonorBoardEntry[]): LeaderboardRow[] {
+  const grouped = new Map<
+    string,
+    {
+      donorName: string;
+      totalAmount: number;
+      donationCount: number;
+      latestMessage: string;
+      latestVerifiedAt: string;
+    }
+  >();
+
+  for (const entry of entries) {
+    const cleanName = String(entry.donorName || 'Hamba Allah').trim().slice(0, 80) || 'Hamba Allah';
+    const key = cleanName.toLowerCase();
+    const amt = Number.isFinite(entry.amount) && entry.amount > 0 ? Math.round(entry.amount) : 0;
+    if (amt <= 0) continue;
+
+    const existing = grouped.get(key);
+    const entryMs = Date.parse(entry.verifiedAt || '') || 0;
+    if (!existing) {
+      grouped.set(key, {
+        donorName: cleanName,
+        totalAmount: amt,
+        donationCount: 1,
+        latestMessage: entry.message ? String(entry.message).trim().slice(0, 160) : '',
+        latestVerifiedAt: entry.verifiedAt || '',
+      });
+    } else {
+      existing.totalAmount += amt;
+      existing.donationCount += 1;
+      const prevMs = Date.parse(existing.latestVerifiedAt || '') || 0;
+      if (entryMs >= prevMs) {
+        existing.latestVerifiedAt = entry.verifiedAt || existing.latestVerifiedAt;
+        if (entry.message && entry.message.trim()) {
+          existing.latestMessage = entry.message.trim().slice(0, 160);
+        }
+      }
+    }
+  }
+
+  return Array.from(grouped.values())
+    .sort((a, b) => {
+      if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount;
+      if (b.donationCount !== a.donationCount) return b.donationCount - a.donationCount;
+      return (Date.parse(b.latestVerifiedAt) || 0) - (Date.parse(a.latestVerifiedAt) || 0);
+    })
+    .map((row, idx) => ({
+      rank: idx + 1,
+      ...row,
+    }));
+}
+
+export function formatRupiah(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  try {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(safe);
+  } catch {
+    return `Rp ${safe.toLocaleString('id-ID')}`;
+  }
+}
+
+export async function compressImageToDataUrl(
+  file: File,
+  options: { maxDimension?: number; maxChars?: number; preferCrispQr?: boolean } = {},
+): Promise<string> {
+  const maxDimension = options.maxDimension ?? (options.preferCrispQr ? 820 : 960);
+  const maxChars = options.maxChars ?? (options.preferCrispQr ? MAX_QRIS_IMAGE_CHARS : MAX_PROOF_IMAGE_CHARS);
+
+  if (!file.type.startsWith('image/')) {
+    throw new Error('File yang dipilih harus berupa gambar (JPG, PNG, atau WebP).');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Ukuran file terlalu besar (maksimal 15 MB).');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      el.src = objectUrl;
+    });
+
+    const loadToCanvas = (dim: number, whiteBg: boolean): HTMLCanvasElement => {
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      const ratio = Math.min(1, dim / Math.max(width, height));
+      width = Math.max(1, Math.round(width * ratio));
+      height = Math.max(1, Math.round(height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Browser tidak mendukung pemrosesan gambar.');
+      }
+      if (whiteBg) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.imageSmoothingEnabled = !options.preferCrispQr;
+      ctx.drawImage(img, 0, 0, width, height);
+      return canvas;
+    };
+
+    // For QRIS, try crisp PNG first so QR scanner reads edges sharply
+    if (options.preferCrispQr) {
+      for (const dim of [720, 600, 480]) {
+        const canvas = loadToCanvas(dim, true);
+        const pngData = canvas.toDataURL('image/png');
+        if (pngData.length <= maxChars) {
+          return pngData;
+        }
+      }
+    }
+
+    // Fallback to iteratively compressed WebP/JPEG with solid white background
+    const dimensions = [maxDimension, Math.round(maxDimension * 0.8), 640, 520, 420];
+    const qualities = options.preferCrispQr ? [0.92, 0.86, 0.78, 0.7] : [0.82, 0.72, 0.62, 0.52, 0.42];
+    for (const dim of dimensions) {
+      const canvas = loadToCanvas(dim, true);
+      for (const mime of ['image/jpeg', 'image/webp'] as const) {
+        for (const q of qualities) {
+          const dataUrl = canvas.toDataURL(mime, q);
+          if (dataUrl.startsWith(`data:${mime};base64,`) && dataUrl.length <= maxChars) {
+            return dataUrl;
+          }
+        }
+      }
+    }
+
+    throw new Error('Gambar terlalu kompleks untuk dikompres. Coba gunakan tangkapan layar yang lebih ringan.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export function applyAppThemeAndBrand(config: AppGlobalConfig): void {
+  const theme = getThemePreset(config.themeId);
+  const font = getFontPreset(config.fontId);
+  const root = document.documentElement;
+
+  root.dataset.theme = theme.id;
+  root.dataset.font = font.id;
+  root.style.setProperty('--lh-primary', theme.primary);
+  root.style.setProperty('--lh-primary-hover', theme.primaryHover);
+  root.style.setProperty('--lh-primary-dark', theme.primaryDark);
+  root.style.setProperty('--lh-primary-deep', theme.primaryDeep);
+  root.style.setProperty('--lh-accent', theme.accent);
+  root.style.setProperty('--lh-accent-dark', theme.accentDark);
+  root.style.setProperty('--lh-bg', theme.bg);
+  root.style.setProperty('--lh-surface', theme.surface);
+  root.style.setProperty('--lh-soft-bg', theme.softBg);
+  root.style.setProperty('--lh-text', theme.text);
+  root.style.setProperty('--lh-font-sans', font.sansFamily);
+  root.style.setProperty('--lh-font-display', font.displayFamily);
+  root.style.setProperty('--font-sans', font.sansFamily);
+  root.style.setProperty('--font-display', font.displayFamily);
+
+  document.title = `${config.appName} — Sahabat Ibadah & Al-Qur'an Modern`;
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', theme.primary);
+  }
+  const appleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if (appleMeta) {
+    appleMeta.setAttribute('content', config.appName);
+  }
+}

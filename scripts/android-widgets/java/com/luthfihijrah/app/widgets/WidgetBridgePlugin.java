@@ -221,4 +221,42 @@ public class WidgetBridgePlugin extends Plugin {
       call.resolve(res);
     }
   }
+
+  @PluginMethod
+  public void syncReminders(PluginCall call) {
+    try {
+      Context ctx = getContext();
+      String remindersJson = call.getString("remindersJson", "[]");
+      ReminderAlarmScheduler.saveRemindersJson(ctx, remindersJson);
+      int scheduled = ReminderAlarmScheduler.scheduleAll(ctx);
+
+      JSObject res = new JSObject();
+      res.put("synced", true);
+      res.put("scheduled", scheduled);
+      call.resolve(res);
+    } catch (Exception e) {
+      JSObject res = new JSObject();
+      res.put("synced", false);
+      res.put("scheduled", 0);
+      res.put("error", e.getMessage());
+      call.resolve(res);
+    }
+  }
+
+  @PluginMethod
+  public void stopNativeReminder(PluginCall call) {
+    try {
+      Context ctx = getContext();
+      Intent stopIntent = new Intent(ctx, ReminderPlaybackService.class);
+      stopIntent.setAction(ReminderPlaybackService.ACTION_STOP);
+      ctx.startService(stopIntent);
+      JSObject res = new JSObject();
+      res.put("stopped", true);
+      call.resolve(res);
+    } catch (Exception e) {
+      JSObject res = new JSObject();
+      res.put("stopped", false);
+      call.resolve(res);
+    }
+  }
 }

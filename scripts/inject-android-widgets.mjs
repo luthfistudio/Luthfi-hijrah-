@@ -1159,6 +1159,32 @@ if (!manifest.includes('QiblaCompassService')) {
   manifest = manifest.replace('</application>', `${qiblaServiceOnlyXml}\n    </application>`);
 }
 
+if (!manifest.includes('ReminderPlaybackService')) {
+  const reminderComponentsXml = `
+        <receiver
+            android:name="com.luthfihijrah.app.widgets.ReminderAlarmReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_TRIGGER_REMINDER" />
+                <action android:name="com.luthfihijrah.app.ACTION_STOP_REMINDER" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.ReminderPlaybackService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+`;
+  manifest = manifest.replace('</application>', `${reminderComponentsXml}\n    </application>`);
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 const verifyManifest = fs.readFileSync(manifestPath, 'utf8');
@@ -1170,9 +1196,11 @@ if (
   !verifyManifest.includes('QuranWidgetService') ||
   !verifyManifest.includes('AdzanAlarmReceiver') ||
   !verifyManifest.includes('AdzanPlaybackService') ||
+  !verifyManifest.includes('ReminderAlarmReceiver') ||
+  !verifyManifest.includes('ReminderPlaybackService') ||
   !verifyManifest.includes('android.intent.action.TTS_SERVICE')
 ) {
-  console.error('Widget/Adzan/TTS verification failed in AndroidManifest.xml');
+  console.error('Widget/Adzan/Reminder/TTS verification failed in AndroidManifest.xml');
   process.exit(1);
 }
 

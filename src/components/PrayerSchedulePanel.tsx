@@ -16,6 +16,7 @@ import {
   ScrollText,
   Volume2,
 } from 'lucide-react';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import { ADZAN_TRACKS, type CityOption } from '../data/cities';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { speakArabicLesson, type AdzanPhase } from '../lib/audioEngine';
@@ -149,6 +150,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
   onOpenIbadahTool,
   onOpenQuranSurah,
 }) => {
+  const { config } = useAppConfig();
   const [dalilIdx, setDalilIdx] = useState(0);
 
   const activeDalil = HIDAYAH_DALIL_LIST[dalilIdx] || HIDAYAH_DALIL_LIST[0];
@@ -499,7 +501,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
               <p className="font-semibold">
                 {adzanPhase === 'beduk' && 'Memukul Beduk Peringatan Masuk Waktu Sholat...'}
                 {adzanPhase === 'voice' &&
-                  '"Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH"'}
+                  `"Kita akan mendengarkan kumandang adzan dari aplikasi ${config.appName.toUpperCase()}"`}
                 {adzanPhase === 'adzan' && `Mengumandangkan ${activeTrack.name}...`}
               </p>
             </div>
@@ -552,9 +554,9 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
         })}
       </div>
 
-      {/* 4. Pengenalan Aplikasi Luthfi Hijrah & Fiturnya */}
+      {/* 4. Pengenalan Aplikasi & Fiturnya */}
       <section
-        aria-label="Pengenalan Aplikasi Luthfi Hijrah dan Fiturnya"
+        aria-label={`Pengenalan Aplikasi ${config.appName} dan Fiturnya`}
         className="rounded-3xl border border-emerald-900/10 bg-white p-6 sm:p-8 space-y-6"
       >
         <div className="max-w-3xl space-y-2">
@@ -562,10 +564,10 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
             Tentang Aplikasi · Web, PWA Offline &amp; APK Android
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-emerald-950 [text-wrap:balance]">
-            Mengenal Luthfi Hijrah &amp; Fitur Lengkapnya
+            Mengenal {config.appName} &amp; Fitur Lengkapnya
           </h2>
           <p className="text-sm text-emerald-900/80 leading-relaxed">
-            Luthfi Hijrah dirancang sebagai pendamping ibadah harian yang bersih, ringan, dan siap
+            {config.appName} dirancang sebagai pendamping ibadah harian yang bersih, ringan, dan siap
             dipakai kapan saja—baik langsung dari browser, mode offline setelah di-install ke layar
             utama, maupun APK Android—untuk membantu menjaga sholat tepat waktu, tilawah
             Al-Qur&apos;an, belajar mengaji, serta mengamalkan sunnah Rasulullah SAW.

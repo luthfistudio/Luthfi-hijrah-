@@ -24,6 +24,8 @@ import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import com.luthfihijrah.app.MainActivity;
 import com.luthfihijrah.app.R;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class AdzanPlaybackService extends Service {
@@ -38,11 +40,25 @@ public class AdzanPlaybackService extends Service {
 
   public static final int NOTIFICATION_ID = 7701;
   private static final String CHANNEL_ID = "luthfi-adzan-playing-v3";
-  private static final String INTRO_TEXT = "Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH";
+  private static final String INTRO_TEXT =
+      "Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH";
+
+  // Calm, dignified breathing pauses so beduk, voice intro, and adzan never rush or cut off
+  private static final long BEDUK_SAFETY_TIMEOUT_MS = 5800L;
+  private static final long POST_BEDUK_PAUSE_MS = 1300L;
+  private static final long TTS_INIT_TIMEOUT_MS = 7500L;
+  private static final long TTS_SPEAK_TIMEOUT_MS = 16500L;
+  private static final long POST_INTRO_PAUSE_MS = 1600L;
 
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
+  private final List<Runnable> ttsReadyWaiters = new ArrayList<>();
+
   private MediaPlayer mediaPlayer;
   private TextToSpeech tts;
+  private volatile boolean ttsReady = false;
+  private volatile boolean ttsInitializing = false;
+  private volatile boolean ttsInitFailed = false;
+
   private PowerManager.WakeLock wakeLock;
   private AudioManager audioManager;
   private AudioFocusRequest audioFocusRequest;
@@ -69,7 +85,8 @@ public class AdzanPlaybackService extends Service {
     String prayerLabel = intent != null ? intent.getStringExtra(EXTRA_PRAYER_LABEL) : "Sholat";
     String cityName = intent != null ? intent.getStringExtra(EXTRA_CITY_NAME) : "";
     boolean withBeduk = intent == null || intent.getBooleanExtra(EXTRA_WITH_BEDUK, true);
-    String trackFile = intent != null ? intent.getStringExtra(EXTRA_TRACK_FILE) : AdzanAlarmScheduler.DEFAULT_TRACK_FILE;
+    String trackFile =
+        intent != null ? intent.getStringExtra(EXTRA_TRACK_FILE) : AdzanAlarmScheduler.DEFAULT_TRACK_FILE;
     boolean isTest = intent != null && intent.getBooleanExtra(EXTRA_IS_TEST, false);
 
     if (prayerLabel == null || prayerLabel.trim().isEmpty()) {
@@ -89,8 +106,8 @@ public class AdzanPlaybackService extends Service {
     Notification initialNotif = buildNotification(
         currentTitle,
         withBeduk
-            ? "Memutar beduk, suara pengantar, dan adzan..."
-            : "Memutar kumandang adzan Luthfi Hijrah...");
+            ? "Menyiapkan beduk, jeda tenang, suara pengantar, dan adzan..."
+            : "Menyiapkan suara pengantar dan kumandang adzan...");
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         startForeground(NOTIFICATION_ID, initialNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
@@ -106,10 +123,13 @@ public class AdzanPlaybackService extends Service {
 
     acquireWakeLockAndFocus();
 
+    // Pre-warm TextToSpeech immediately so it is ready without delay or cut-off when intro begins
+    warmUpTts(myToken);
+
     if (withBeduk) {
       playBedukStep(myToken);
     } else {
-      playAdzanStep(myToken);
+      playVoiceIntroStep(myToken);
     }
 
     return START_NOT_STICKY;
@@ -196,11 +216,21 @@ public class AdzanPlaybackService extends Service {
     }
   }
 
-  private AudioAttributes buildAlarmAudioAttributes() {
+  private AudioAttributes buildAlarmMusicAttributes() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       return new AudioAttributes.Builder()
           .setUsage(AudioAttributes.USAGE_ALARM)
           .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+          .build();
+    }
+    return null;
+  }
+
+  private AudioAttributes buildAlarmSpeechAttributes() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      return new AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_ALARM)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
           .build();
     }
     return null;
@@ -216,7 +246,7 @@ public class AdzanPlaybackService extends Service {
         }
       }
       if (wakeLock != null && !wakeLock.isHeld()) {
-        wakeLock.acquire(5 * 60 * 1000L);
+        wakeLock.acquire(6 * 60 * 1000L);
       }
     } catch (Exception ignored) {
     }
@@ -225,7 +255,7 @@ public class AdzanPlaybackService extends Service {
       audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
       if (audioManager == null) return;
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        AudioAttributes attrs = buildAlarmAudioAttributes();
+        AudioAttributes attrs = buildAlarmMusicAttributes();
         audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attrs)
             .setWillPauseWhenDucked(false)
@@ -239,6 +269,65 @@ public class AdzanPlaybackService extends Service {
     }
   }
 
+  private boolean isLangUsable(int res) {
+    return res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED;
+  }
+
+  private void warmUpTts(final int token) {
+    if (stopped || token != sessionToken || ttsReady || ttsInitializing) return;
+    ttsInitializing = true;
+    ttsInitFailed = false;
+
+    try {
+      tts = new TextToSpeech(getApplicationContext(), status -> mainHandler.post(() -> {
+        if (stopped || token != sessionToken) {
+          ttsInitializing = false;
+          return;
+        }
+        ttsInitializing = false;
+        if (status == TextToSpeech.SUCCESS && tts != null) {
+          try {
+            int idRes = tts.setLanguage(new Locale("id", "ID"));
+            if (!isLangUsable(idRes)) {
+              int msRes = tts.setLanguage(new Locale("ms", "MY"));
+              if (!isLangUsable(msRes)) {
+                tts.setLanguage(Locale.getDefault());
+              }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+              tts.setAudioAttributes(buildAlarmSpeechAttributes());
+            }
+            tts.setSpeechRate(0.88f);
+            tts.setPitch(1.0f);
+            ttsReady = true;
+            ttsInitFailed = false;
+          } catch (Exception ignored) {
+            ttsReady = false;
+            ttsInitFailed = true;
+          }
+        } else {
+          ttsReady = false;
+          ttsInitFailed = true;
+        }
+
+        List<Runnable> waiters = new ArrayList<>(ttsReadyWaiters);
+        ttsReadyWaiters.clear();
+        for (Runnable r : waiters) {
+          r.run();
+        }
+      }));
+    } catch (Throwable ignored) {
+      ttsInitializing = false;
+      ttsReady = false;
+      ttsInitFailed = true;
+      List<Runnable> waiters = new ArrayList<>(ttsReadyWaiters);
+      ttsReadyWaiters.clear();
+      for (Runnable r : waiters) {
+        r.run();
+      }
+    }
+  }
+
   private void playBedukStep(final int token) {
     if (stopped || token != sessionToken) return;
     updateNotificationText("1/3 · Membunyikan beduk panggilan sholat...");
@@ -248,17 +337,22 @@ public class AdzanPlaybackService extends Service {
       if (stopped || token != sessionToken || advanced[0]) return;
       advanced[0] = true;
       releaseMediaPlayer();
-      playVoiceIntroStep(token);
+      updateNotificationText("Jeda sejenak sebelum suara pengantar...");
+      mainHandler.postDelayed(() -> {
+        if (!stopped && token == sessionToken) {
+          playVoiceIntroStep(token);
+        }
+      }, POST_BEDUK_PAUSE_MS);
     };
 
-    // Safety timeout so service never stalls if MediaPlayer fails silently
-    mainHandler.postDelayed(nextStep, 4800L);
+    // Generous safety timeout so beduk always finishes smoothly without stalling
+    mainHandler.postDelayed(nextStep, BEDUK_SAFETY_TIMEOUT_MS);
 
     try {
       MediaPlayer mp = new MediaPlayer();
       mediaPlayer = mp;
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-        mp.setAudioAttributes(buildAlarmAudioAttributes());
+        mp.setAudioAttributes(buildAlarmMusicAttributes());
       } else {
         mp.setAudioStreamType(AudioManager.STREAM_ALARM);
       }
@@ -291,68 +385,132 @@ public class AdzanPlaybackService extends Service {
     updateNotificationText("2/3 · Suara pengantar: \"" + INTRO_TEXT + "\"");
 
     final boolean[] advanced = new boolean[]{false};
-    final Runnable nextStep = () -> {
+    final Runnable[] activeSpeakTimeoutHolder = new Runnable[1];
+    final Runnable[] activeInitTimeoutHolder = new Runnable[1];
+
+    final Runnable advanceWithPause = () -> {
       if (stopped || token != sessionToken || advanced[0]) return;
       advanced[0] = true;
+      if (activeInitTimeoutHolder[0] != null) {
+        mainHandler.removeCallbacks(activeInitTimeoutHolder[0]);
+      }
+      if (activeSpeakTimeoutHolder[0] != null) {
+        mainHandler.removeCallbacks(activeSpeakTimeoutHolder[0]);
+      }
       releaseTts();
-      playAdzanStep(token);
+      updateNotificationText("Jeda sejenak sebelum kumandang adzan...");
+      mainHandler.postDelayed(() -> {
+        if (!stopped && token == sessionToken) {
+          playAdzanStep(token);
+        }
+      }, POST_INTRO_PAUSE_MS);
     };
 
-    // Always advance to adzan even if device TTS engine is missing or slow
-    mainHandler.postDelayed(nextStep, 7800L);
-
-    try {
-      tts = new TextToSpeech(this, status -> {
-        if (stopped || token != sessionToken || advanced[0]) return;
-        if (status != TextToSpeech.SUCCESS || tts == null) {
-          mainHandler.post(nextStep);
-          return;
+    final Runnable advanceOnTtsFailure = () -> {
+      if (stopped || token != sessionToken || advanced[0]) return;
+      advanced[0] = true;
+      if (activeInitTimeoutHolder[0] != null) {
+        mainHandler.removeCallbacks(activeInitTimeoutHolder[0]);
+      }
+      if (activeSpeakTimeoutHolder[0] != null) {
+        mainHandler.removeCallbacks(activeSpeakTimeoutHolder[0]);
+      }
+      releaseTts();
+      mainHandler.postDelayed(() -> {
+        if (!stopped && token == sessionToken) {
+          playAdzanStep(token);
         }
-        try {
-          Locale idLocale = new Locale("id", "ID");
-          int langRes = tts.setLanguage(idLocale);
-          if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-            int msRes = tts.setLanguage(new Locale("ms", "MY"));
-            if (msRes == TextToSpeech.LANG_MISSING_DATA || msRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-              tts.setLanguage(Locale.getDefault());
-            }
-          }
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            tts.setAudioAttributes(buildAlarmAudioAttributes());
-          }
-          tts.setSpeechRate(0.95f);
-          tts.setPitch(1.0f);
-          tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override
-            public void onStart(String utteranceId) {}
+      }, 650L);
+    };
 
-            @Override
-            public void onDone(String utteranceId) {
-              mainHandler.postDelayed(nextStep, 280L);
-            }
+    final Runnable startSpeaking = () -> {
+      if (stopped || token != sessionToken || advanced[0]) return;
+      if (activeInitTimeoutHolder[0] != null) {
+        mainHandler.removeCallbacks(activeInitTimeoutHolder[0]);
+      }
+      if (!ttsReady || tts == null || ttsInitFailed) {
+        advanceOnTtsFailure.run();
+        return;
+      }
 
-            @Override
-            public void onError(String utteranceId) {
-              mainHandler.post(nextStep);
-            }
-          });
+      try {
+        // Two-stage timeout: generous full-sentence speak window started ONLY once speech starts
+        final Runnable speakTimeout = () -> advanceWithPause.run();
+        activeSpeakTimeoutHolder[0] = speakTimeout;
+        mainHandler.postDelayed(speakTimeout, TTS_SPEAK_TIMEOUT_MS);
 
-          Bundle params = new Bundle();
-          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            params.putString(TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(AudioManager.STREAM_ALARM));
-          } else {
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+        final String utteranceId = "lh_adzan_intro_" + token;
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+          @Override
+          public void onStart(String id) {
+            if (!utteranceId.equals(id)) return;
+            mainHandler.post(() -> {
+              if (activeInitTimeoutHolder[0] != null) {
+                mainHandler.removeCallbacks(activeInitTimeoutHolder[0]);
+              }
+            });
           }
-          int res = tts.speak(INTRO_TEXT, TextToSpeech.QUEUE_FLUSH, params, "lh_adzan_intro");
-          if (res != TextToSpeech.SUCCESS) {
-            mainHandler.post(nextStep);
+
+          @Override
+          public void onDone(String id) {
+            if (!utteranceId.equals(id)) return;
+            mainHandler.post(advanceWithPause);
           }
-        } catch (Exception ignored) {
-          mainHandler.post(nextStep);
+
+          @Override
+          public void onStop(String id, boolean interrupted) {
+            if (!utteranceId.equals(id)) return;
+            mainHandler.post(advanceOnTtsFailure);
+          }
+
+          @Override
+          @SuppressWarnings("deprecation")
+          public void onError(String id) {
+            if (!utteranceId.equals(id)) return;
+            mainHandler.post(advanceOnTtsFailure);
+          }
+
+          @Override
+          public void onError(String id, int errorCode) {
+            if (!utteranceId.equals(id)) return;
+            mainHandler.post(advanceOnTtsFailure);
+          }
+        });
+
+        Bundle params = new Bundle();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+          params.putString(
+              TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(AudioManager.STREAM_ALARM));
+        } else {
+          params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
         }
-      });
-    } catch (Exception ignored) {
-      mainHandler.post(nextStep);
+
+        int res = tts.speak(INTRO_TEXT, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+        if (res != TextToSpeech.SUCCESS) {
+          advanceOnTtsFailure.run();
+        }
+      } catch (Throwable ignored) {
+        advanceOnTtsFailure.run();
+      }
+    };
+
+    if (ttsReady && tts != null) {
+      startSpeaking.run();
+      return;
+    }
+
+    // Stage 1: Wait patiently for TTS engine warm-up (up to 7.5s) before ever skipping intro
+    final Runnable initTimeout = () -> {
+      if (stopped || token != sessionToken || advanced[0]) return;
+      ttsReadyWaiters.clear();
+      advanceOnTtsFailure.run();
+    };
+    activeInitTimeoutHolder[0] = initTimeout;
+    mainHandler.postDelayed(initTimeout, TTS_INIT_TIMEOUT_MS);
+
+    ttsReadyWaiters.add(startSpeaking);
+    if (!ttsInitializing) {
+      warmUpTts(token);
     }
   }
 
@@ -373,11 +531,12 @@ public class AdzanPlaybackService extends Service {
   private boolean startAdzanFromAssets(final int token, String trackFile) {
     AssetFileDescriptor afd = null;
     try {
-      afd = getAssets().openFd("public/assets/aistudio/" + AdzanAlarmScheduler.sanitizeTrackFile(trackFile));
+      afd = getAssets().openFd(
+          "public/assets/aistudio/" + AdzanAlarmScheduler.sanitizeTrackFile(trackFile));
       MediaPlayer mp = new MediaPlayer();
       mediaPlayer = mp;
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-        mp.setAudioAttributes(buildAlarmAudioAttributes());
+        mp.setAudioAttributes(buildAlarmMusicAttributes());
       } else {
         mp.setAudioStreamType(AudioManager.STREAM_ALARM);
       }
@@ -425,7 +584,7 @@ public class AdzanPlaybackService extends Service {
       MediaPlayer mp = new MediaPlayer();
       mediaPlayer = mp;
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-        mp.setAudioAttributes(buildAlarmAudioAttributes());
+        mp.setAudioAttributes(buildAlarmMusicAttributes());
       } else {
         mp.setAudioStreamType(AudioManager.STREAM_ALARM);
       }
@@ -478,6 +637,9 @@ public class AdzanPlaybackService extends Service {
   }
 
   private void releaseTts() {
+    ttsReadyWaiters.clear();
+    ttsReady = false;
+    ttsInitializing = false;
     if (tts != null) {
       try {
         tts.stop();

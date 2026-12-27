@@ -3,6 +3,7 @@ import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/loc
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import type { CityOption } from '../data/cities';
 import {
+  appendBrandSuffix,
   getRandomHadithNoticeSample,
   pickReactionForNotice,
   type MascotReactionName,
@@ -10,7 +11,8 @@ import {
 } from './notifications';
 
 export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v3';
-export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v3';
+export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v4';
+export const OWNER_ALERT_CHANNEL_ID = 'luthfi-owner-alerts-v1';
 
 const SCHEDULED_ID_MIN = 1001;
 const SCHEDULED_ID_MAX = 8999;
@@ -96,9 +98,21 @@ async function ensureChannelsCreated(): Promise<void> {
     await LocalNotifications.createChannel({
       id: REMINDER_CHANNEL_ID,
       name: 'Pengingat Ibadah, Hadits & Doa',
-      description: 'Notifikasi bar atas untuk Adzan, Tilawah Al-Quran, Mengaji, Doa, dan Hadits.',
+      description: 'Notifikasi dan suara pengingat ibadah dari Aplikasi Luthfi Hijrah.',
       importance: 4,
       visibility: 1,
+      sound: 'reminder_chime.wav',
+      vibration: true,
+      lights: true,
+      lightColor: '#F59E0B',
+    });
+    await LocalNotifications.createChannel({
+      id: OWNER_ALERT_CHANNEL_ID,
+      name: 'Notifikasi Owner (Login & Donasi)',
+      description: 'Pemberitahuan langsung saat ada jamaah login atau mengirim bukti transfer donasi.',
+      importance: 5,
+      visibility: 1,
+      sound: 'reminder_chime.wav',
       vibration: true,
       lights: true,
       lightColor: '#F59E0B',
@@ -119,9 +133,10 @@ export async function sendImmediateNativeNotification(
   title: string,
   body: string,
   options?: {
-    channel?: 'adzan' | 'reminder';
+    channel?: 'adzan' | 'reminder' | 'owner';
     silent?: boolean;
     reaction?: MascotReactionName;
+    extra?: Record<string, string>;
   },
 ): Promise<boolean> {
   if (!isNativeMobileApp()) return false;
@@ -131,9 +146,20 @@ export async function sendImmediateNativeNotification(
 
     await ensureChannelsCreated();
 
+    const isOwnerChannel = options?.channel === 'owner';
     const useAdzanSound = options?.channel === 'adzan' && !options?.silent;
-    const channelId = useAdzanSound ? ADZAN_CHANNEL_ID : REMINDER_CHANNEL_ID;
-    const cleanBody = body.replace(/\s+/g, ' ').trim();
+    const isReminderSound = options?.channel !== 'adzan' && !options?.silent;
+    const channelId =
+      options?.channel === 'adzan'
+        ? ADZAN_CHANNEL_ID
+        : isOwnerChannel
+          ? OWNER_ALERT_CHANNEL_ID
+          : REMINDER_CHANNEL_ID;
+    const rawCleanBody = body.replace(/\s+/g, ' ').trim();
+    const cleanBody =
+      options?.channel === 'adzan' || isOwnerChannel
+        ? rawCleanBody
+        : appendBrandSuffix(rawCleanBody);
     const reaction = pickReactionForNotice(
       title,
       undefined,
@@ -149,7 +175,8 @@ export async function sendImmediateNativeNotification(
       smallIcon: 'ic_stat_adzan',
       largeIcon: `reaction_${reaction}`,
       iconColor: '#044E3B',
-      ...(useAdzanSound ? { sound: 'adzan_alarm.mp3' } : {}),
+      ...(useAdzanSound ? { sound: 'adzan_alarm.mp3' } : isReminderSound ? { sound: 'reminder_chime.wav' } : {}),
+      ...(options?.extra ? { extra: options.extra } : {}),
       schedule: { at: new Date(Date.now() + 400), allowWhileIdle: true },
       foreground: true,
       isExactNotification: false,
@@ -186,11 +213,117 @@ async function cancelPreviousScheduledAlarms(): Promise<void> {
   }
 }
 
+export interface ScheduledReminderEntry {
+  atMs: number;
+  title: string;
+  body: string;
+  reaction: MascotReactionName;
+}
+
+export async function buildUpcomingReminderEntries(
+  reminders: ReminderSettings,
+  days = 3,
+): Promise<ScheduledReminderEntry[]> {
+  const nowMs = Date.now();
+  const list: ScheduledReminderEntry[] = [];
+
+  for (let dayOffset = 0; dayOffset < days; dayOffset += 1) {
+    const targetDay = new Date(nowMs + dayOffset * 86400000);
+    const morningHadith = reminders.hadithPagi ? await getRandomHadithNoticeSample() : null;
+    const nightHadith = reminders.hadithMalam ? await getRandomHadithNoticeSample() : null;
+
+    const dailyReminders: Array<{
+      enabled: boolean;
+      hhmm: string;
+      title: string;
+      body: string;
+      reaction: MascotReactionName;
+    }> = [
+      {
+        enabled: reminders.quranSubuh,
+        hhmm: reminders.quranSubuhTime,
+        title: "Tilawah Al-Qur'an Ba'da Subuh",
+        body: appendBrandSuffix("Mari luangkan waktu membaca Al-Qur'an setelah Subuh"),
+        reaction: 'quran',
+      },
+      {
+        enabled: reminders.quranMaghrib,
+        hhmm: reminders.quranMaghribTime,
+        title: "Tilawah Al-Qur'an Ba'da Maghrib",
+        body: appendBrandSuffix("Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib"),
+        reaction: 'quran',
+      },
+      {
+        enabled: reminders.mengajiHarian,
+        hhmm: reminders.mengajiHarianTime,
+        title: 'Mengaji Harian',
+        body: appendBrandSuffix('Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid'),
+        reaction: 'quran',
+      },
+      {
+        enabled: reminders.doaPagi,
+        hhmm: reminders.doaPagiTime,
+        title: 'Dzikir & Doa Pagi',
+        body: appendBrandSuffix('Awali pagi Anda dengan dzikir dan doa perlindungan'),
+        reaction: 'doa',
+      },
+      {
+        enabled: reminders.doaSore,
+        hhmm: reminders.doaSoreTime,
+        title: 'Dzikir & Doa Sore',
+        body: appendBrandSuffix('Jangan lewatkan dzikir dan doa petang hari ini'),
+        reaction: 'tasbih',
+      },
+      ...(morningHadith
+        ? [
+            {
+              enabled: reminders.hadithPagi,
+              hhmm: reminders.hadithPagiTime,
+              title: `Hadits Pagi — ${morningHadith.narrator}`,
+              body: appendBrandSuffix(
+                `"${morningHadith.translation.slice(0, 175)}" (${morningHadith.book})`,
+              ),
+              reaction: 'grateful' as MascotReactionName,
+            },
+          ]
+        : []),
+      ...(nightHadith
+        ? [
+            {
+              enabled: reminders.hadithMalam,
+              hhmm: reminders.hadithMalamTime,
+              title: `Hadits Malam — ${nightHadith.narrator}`,
+              body: appendBrandSuffix(
+                `"${nightHadith.translation.slice(0, 175)}" (${nightHadith.book})`,
+              ),
+              reaction: 'amazed' as MascotReactionName,
+            },
+          ]
+        : []),
+    ];
+
+    for (const item of dailyReminders) {
+      if (!item.enabled) continue;
+      const at = buildDailyDate(targetDay, item.hhmm);
+      if (at.getTime() > nowMs + 5000) {
+        list.push({
+          atMs: at.getTime(),
+          title: item.title,
+          body: item.body,
+          reaction: item.reaction,
+        });
+      }
+    }
+  }
+
+  return list;
+}
+
 export async function syncNativeAdzanSchedule(
   city: CityOption,
   reminders: ReminderSettings,
   autoAdzanActive: boolean,
-  options?: { skipAdzanLocalNotif?: boolean },
+  options?: { skipAdzanLocalNotif?: boolean; skipReminderLocalNotif?: boolean },
 ): Promise<NativeScheduleSyncResult> {
   if (!isNativeMobileApp()) {
     return { scheduledCount: 0, permissionGranted: false, exactAlarmGranted: false };
@@ -219,12 +352,10 @@ export async function syncNativeAdzanSchedule(
     const params = CalculationMethod.Singapore();
     params.madhab = Madhab.Shafi;
 
-    // Schedule today & next 2 days of prayer times + daily reminders + morning/night Hadith
-    for (let dayOffset = 0; dayOffset < 3; dayOffset += 1) {
-      const targetDay = new Date(nowMs + dayOffset * 86400000);
-      const times = new PrayerTimes(coords, targetDay, params);
-
-      if (!options?.skipAdzanLocalNotif && (reminders.adzanAlert || autoAdzanActive)) {
+    if (!options?.skipAdzanLocalNotif && (reminders.adzanAlert || autoAdzanActive)) {
+      for (let dayOffset = 0; dayOffset < 3; dayOffset += 1) {
+        const targetDay = new Date(nowMs + dayOffset * 86400000);
+        const times = new PrayerTimes(coords, targetDay, params);
         const prayerList = [
           { label: 'Subuh', at: times.fajr },
           { label: 'Dzuhur', at: times.dhuhr },
@@ -234,12 +365,13 @@ export async function syncNativeAdzanSchedule(
         ];
         for (const p of prayerList) {
           if (p.at.getTime() > nowMs + 5000) {
-            const adzanBody = `Saatnya menunaikan sholat ${p.label} untuk wilayah ${city.name}.`;
+            const adzanBody =
+              'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH.';
             notifications.push({
               id: nextId++,
               title: `Waktu Sholat ${p.label} — ${city.name}`,
               body: adzanBody,
-              largeBody: `${adzanBody} Ketuk untuk membuka jadwal sholat Luthfi Hijrah.`,
+              largeBody: adzanBody,
               channelId: ADZAN_CHANNEL_ID,
               smallIcon: 'ic_stat_adzan',
               largeIcon: 'reaction_adzan',
@@ -254,96 +386,27 @@ export async function syncNativeAdzanSchedule(
           }
         }
       }
+    }
 
-      const morningHadith = reminders.hadithPagi ? await getRandomHadithNoticeSample() : null;
-      const nightHadith = reminders.hadithMalam ? await getRandomHadithNoticeSample() : null;
-
-      const dailyReminders: Array<{
-        enabled: boolean;
-        hhmm: string;
-        title: string;
-        body: string;
-        reaction: MascotReactionName;
-      }> = [
-        {
-          enabled: reminders.quranSubuh,
-          hhmm: reminders.quranSubuhTime,
-          title: "Tilawah Al-Qur'an Ba'da Subuh",
-          body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh.",
-          reaction: 'quran',
-        },
-        {
-          enabled: reminders.quranMaghrib,
-          hhmm: reminders.quranMaghribTime,
-          title: "Tilawah Al-Qur'an Ba'da Maghrib",
-          body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib.",
-          reaction: 'quran',
-        },
-        {
-          enabled: reminders.mengajiHarian,
-          hhmm: reminders.mengajiHarianTime,
-          title: 'Mengaji Harian — Luthfi Hijrah',
-          body: 'Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid.',
-          reaction: 'quran',
-        },
-        {
-          enabled: reminders.doaPagi,
-          hhmm: reminders.doaPagiTime,
-          title: 'Dzikir & Doa Pagi',
-          body: 'Awali pagi Anda dengan dzikir dan doa perlindungan.',
-          reaction: 'doa',
-        },
-        {
-          enabled: reminders.doaSore,
-          hhmm: reminders.doaSoreTime,
-          title: 'Dzikir & Doa Sore',
-          body: 'Jangan lewatkan dzikir dan doa petang hari ini.',
-          reaction: 'tasbih',
-        },
-        ...(morningHadith
-          ? [
-              {
-                enabled: reminders.hadithPagi,
-                hhmm: reminders.hadithPagiTime,
-                title: `Hadits Pagi — ${morningHadith.narrator}`,
-                body: `"${morningHadith.translation.slice(0, 175)}" (${morningHadith.book})`,
-                reaction: 'grateful' as MascotReactionName,
-              },
-            ]
-          : []),
-        ...(nightHadith
-          ? [
-              {
-                enabled: reminders.hadithMalam,
-                hhmm: reminders.hadithMalamTime,
-                title: `Hadits Malam — ${nightHadith.narrator}`,
-                body: `"${nightHadith.translation.slice(0, 175)}" (${nightHadith.book})`,
-                reaction: 'amazed' as MascotReactionName,
-              },
-            ]
-          : []),
-      ];
-
-      for (const item of dailyReminders) {
-        if (!item.enabled) continue;
-        const at = buildDailyDate(targetDay, item.hhmm);
-        if (at.getTime() > nowMs + 5000) {
-          notifications.push({
-            id: nextId++,
-            title: item.title,
-            body: item.body,
-            largeBody: item.body,
-            channelId: REMINDER_CHANNEL_ID,
-            smallIcon: 'ic_stat_adzan',
-            largeIcon: `reaction_${item.reaction}`,
-            iconColor: '#044E3B',
-            schedule: { at, allowWhileIdle: true },
-            foreground: true,
-            isExactNotification: exactAlarmGranted,
-            isExactMandatory: false,
-            autoCancel: true,
-          });
-        }
+    if (!options?.skipReminderLocalNotif) {
+      const reminderItems = await buildUpcomingReminderEntries(reminders, 3);
+      for (const item of reminderItems) {
+        notifications.push({
+          id: nextId++,
+          title: item.title,
+          body: item.body,
+          largeBody: item.body,
+          channelId: REMINDER_CHANNEL_ID,
+          smallIcon: 'ic_stat_adzan',
+          largeIcon: `reaction_${item.reaction}`,
+          iconColor: '#044E3B',
+          sound: 'reminder_chime.wav',
+          schedule: { at: new Date(item.atMs), allowWhileIdle: true },
+          foreground: true,
+          isExactNotification: exactAlarmGranted,
+          isExactMandatory: false,
+          autoCancel: true,
+        });
       }
     }
 

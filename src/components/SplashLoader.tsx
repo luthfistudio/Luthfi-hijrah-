@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import { toQuranicSukun } from '../lib/arabicFormat';
 
 interface SplashLoaderProps {
@@ -10,6 +11,7 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
   onComplete,
   durationSeconds = 2.5,
 }) => {
+  const { config } = useAppConfig();
   const [elapsedMs, setElapsedMs] = useState(0);
   const totalMs = durationSeconds * 1000;
   const onCompleteRef = useRef(onComplete);
@@ -46,7 +48,7 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
     <div
       className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#022C22] via-[#044E3B] to-[#021E17] px-6 text-white"
       role="status"
-      aria-label="Memuat aplikasi Luthfi Hijrah"
+      aria-label={`Memuat aplikasi ${config.appName}`}
     >
       {/* Subtle geometric lattice overlay */}
       <div
@@ -102,11 +104,11 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
         <p className="mt-7 font-arabic text-2xl text-amber-300/90 leading-[2.4]" lang="ar">
           {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ')}
         </p>
-        <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-[0.14em] text-amber-100">
-          LUTHFI HIJRAH
+        <h1 className="mt-3 font-display text-4xl sm:text-5xl font-bold tracking-[0.14em] text-amber-100 uppercase">
+          {config.appName}
         </h1>
         <p className="mt-2.5 text-sm text-emerald-100/80 max-w-xs leading-relaxed">
-          Sahabat Ibadah Harian, Al-Qur&apos;an 114 Surah, Hadits &amp; Panduan Mengaji
+          {config.appTagline}
         </p>
 
         {/* Progress bar */}

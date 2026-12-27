@@ -135,6 +135,144 @@ service cloud.firestore {
       }
     }
 
+    function isSafeImageDataOrHttps(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        (
+          val == '' ||
+          val.matches('^https://[^\\s<>"]+$') ||
+          val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+          'appName', 'themeId', 'fontId', 'donationEnabled', 'donationMinAmount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appName', 'appTagline', 'themeId', 'fontId',
+          'donationEnabled', 'donationTitle', 'donationDescription', 'donationMinAmount',
+          'danaNumber', 'danaAccountName', 'qrisImageUrl', 'qrisMerchantName',
+          'runningTextEnabled', 'runningText',
+          'updatedAt', 'updatedBy'
+        ]) &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
+        (!('appTagline' in data) || (data.appTagline is string && data.appTagline.size() <= 140)) &&
+        data.themeId in ['emerald', 'midnight', 'teal-gold', 'royal-blue', 'sand-amber', 'rosewood'] &&
+        data.fontId in ['jakarta', 'poppins', 'nunito', 'lora', 'serif'] &&
+        data.donationEnabled is bool &&
+        (!('donationTitle' in data) || (data.donationTitle is string && data.donationTitle.size() <= 80)) &&
+        (!('donationDescription' in data) || (data.donationDescription is string && data.donationDescription.size() <= 400)) &&
+        data.donationMinAmount is number && data.donationMinAmount >= 10000 && data.donationMinAmount <= 100000000 &&
+        (!('danaNumber' in data) || (data.danaNumber is string && data.danaNumber.size() <= 32)) &&
+        (!('danaAccountName' in data) || (data.danaAccountName is string && data.danaAccountName.size() <= 80)) &&
+        (!('qrisImageUrl' in data) || isSafeImageDataOrHttps(data.qrisImageUrl, 220000)) &&
+        (!('qrisMerchantName' in data) || (data.qrisMerchantName is string && data.qrisMerchantName.size() <= 80)) &&
+        (!('runningTextEnabled' in data) || data.runningTextEnabled is bool) &&
+        (!('runningText' in data) || (data.runningText is string && data.runningText.size() <= 260)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll([
+          'uid', 'donorName', 'amount', 'method', 'proofImageUrl', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'donorName', 'amount', 'method', 'message', 'proofImageUrl',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 80 &&
+        data.amount is number && data.amount >= 10000 && data.amount <= 1000000000 &&
+        data.method in ['qris', 'dana'] &&
+        (!('message' in data) || (data.message is string && data.message.size() <= 300)) &&
+        data.proofImageUrl is string && data.proofImageUrl.size() >= 10 &&
+        isSafeImageDataOrHttps(data.proofImageUrl, 280000) &&
+        data.status in ['pending', 'verified', 'rejected'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /appConfig/{docId} {
+      allow get: if docId == 'global';
+      allow list: if false;
+      allow create, update: if docId == 'global' && isAdmin() &&
+        isValidAppConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(donationId) && isSignedIn() &&
+        isValidDonation(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        (!('adminNote' in incoming()) || incoming().adminNote == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(donationId) && isAdmin() &&
+        isValidDonation(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(donationId) && isAdmin();
+    }
+
+    function isValidDonorBoardEntry(data) {
+      return data.keys().hasAll(['donorName', 'amount', 'method', 'verifiedAt']) &&
+        data.keys().hasOnly(['donorName', 'amount', 'method', 'message', 'verifiedAt']) &&
+        data.donorName is string && data.donorName.size() >= 1 && data.donorName.size() <= 80 &&
+        data.amount is number && data.amount >= 10000 && data.amount <= 1000000000 &&
+        data.method in ['qris', 'dana'] &&
+        (!('message' in data) || (data.message is string && data.message.size() <= 160)) &&
+        data.verifiedAt is timestamp;
+    }
+
+    function isValidGlobalChatMessage(data) {
+      return data.keys().hasAll(['uid', 'authorName', 'authorBadge', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'authorName', 'authorBadge', 'text', 'donationId', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        data.authorBadge in ['owner', 'donor', 'member'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
+        (!('donationId' in data) || isValidId(data.donationId)) &&
+        data.createdAt is timestamp;
+    }
+
+    match /donorBoard/{entryId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(entryId) && isAdmin() &&
+        isValidDonorBoardEntry(incoming()) &&
+        incoming().verifiedAt == request.time;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /globalChat/{messageId} {
+      allow get, list: if true;
+      allow create: if isValidId(messageId) && isSignedIn() &&
+        isValidGlobalChatMessage(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        (incoming().authorBadge != 'owner' || isAdmin()) &&
+        (
+          isAdmin() || (
+            'donationId' in incoming() &&
+            exists(/databases/$(database)/documents/donations/$(incoming().donationId)) &&
+            get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.uid == request.auth.uid &&
+            get(/databases/$(database)/documents/donations/$(incoming().donationId)).data.proofImageUrl.size() >= 10
+          )
+        ) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
       allow list, write: if false;

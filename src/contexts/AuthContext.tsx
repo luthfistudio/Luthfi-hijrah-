@@ -51,6 +51,9 @@ interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
   authReady: boolean;
   isOwner: boolean;
+  canOpenOwnerPanel: boolean;
+  isPendingOwnerSetup: boolean;
+  refreshOwnerStatus: () => Promise<boolean>;
   lastRead: LastReadProgress | null;
   favoriteHadithIds: string[];
   favoriteDoaIds: string[];
@@ -984,6 +987,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (user?.isOwner === true && Boolean(firebaseUser && user.uid === firebaseUser.uid)),
   );
 
+  // On standalone APK, @touwengs logs in via Firebase Auth synthetic email before admins/{uid} may exist.
+  // Allow opening the Owner Panel setup screen (never grants Firestore write privileges until admins/{uid} exists).
+  const isPendingOwnerSetup = Boolean(
+    !isOwner &&
+      user &&
+      (user.username?.toLowerCase() === 'touwengs' ||
+        firebaseUser?.email?.toLowerCase() === `touwengs@${SYNTHETIC_EMAIL_DOMAIN}`),
+  );
+
+  const canOpenOwnerPanel = Boolean(isOwner || isPendingOwnerSetup);
+
+  const refreshOwnerStatus = useCallback(async (): Promise<boolean> => {
+    const activeFbUser = firebaseUser || auth.currentUser;
+    if (!activeFbUser) return isOwner;
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', activeFbUser.uid));
+      const exists = adminSnap.exists();
+      setUser((prev) => {
+        if (!prev) return prev;
+        const next: AppUser = { ...prev, isOwner: exists };
+        saveOfflineProfile(next);
+        return next;
+      });
+      return exists;
+    } catch {
+      return isOwner;
+    }
+  }, [firebaseUser, isOwner]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -991,6 +1023,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         firebaseUser,
         authReady,
         isOwner,
+        canOpenOwnerPanel,
+        isPendingOwnerSetup,
+        refreshOwnerStatus,
         lastRead,
         favoriteHadithIds,
         favoriteDoaIds,

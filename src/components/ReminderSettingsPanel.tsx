@@ -83,7 +83,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     if (res === 'granted') {
       const sent = await dispatchIslamicNotification(
         'Luthfi Hijrah — Pengingat Aktif',
-        'Notifikasi Adzan, Tilawah Subuh & Maghrib, Mengaji Harian, serta Doa Pagi & Sore telah aktif.',
+        'Notifikasi Adzan, Tilawah Subuh & Maghrib, Mengaji Harian, serta Doa Pagi & Sore telah aktif, dari Aplikasi Luthfi Hijrah.',
       );
       setFeedback(
         sent
@@ -159,7 +159,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'quranSubuhTime',
       title: "Baca Al-Qur'an Ba'da Subuh",
       desc: 'Pengingat tilawah Al-Qur’an di waktu fajar yang penuh keberkahan.',
-      sampleBody: "Waktunya tilawah Al-Qur'an Ba'da Subuh bersama Luthfi Hijrah.",
+      sampleBody: "Waktunya tilawah Al-Qur'an Ba'da Subuh, dari Aplikasi Luthfi Hijrah.",
       reaction: 'quran',
     },
     {
@@ -167,7 +167,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'quranMaghribTime',
       title: "Baca Al-Qur'an Ba'da Maghrib",
       desc: 'Pengingat membaca ayat suci Al-Qur’an antara Maghrib dan Isya.',
-      sampleBody: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib Anda.",
+      sampleBody: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib Anda, dari Aplikasi Luthfi Hijrah.",
       reaction: 'quran',
     },
     {
@@ -175,7 +175,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'mengajiHarianTime',
       title: 'Mengaji Harian (Iqra & Tajwid)',
       desc: 'Pengingat latihan makhraj huruf hijaiyah, Iqra, dan kaidah tajwid.',
-      sampleBody: 'Ayo luangkan 10 menit belajar mengaji Iqra & Tajwid hari ini.',
+      sampleBody: 'Ayo luangkan 10 menit belajar mengaji Iqra & Tajwid hari ini, dari Aplikasi Luthfi Hijrah.',
       reaction: 'spirit',
     },
     {
@@ -183,7 +183,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'doaPagiTime',
       title: 'Dzikir & Doa Pagi',
       desc: 'Pengingat membaca doa perlindungan dan dzikir pagi sebelum beraktivitas.',
-      sampleBody: 'Awali pagi dengan Dzikir & Doa Pagi agar senantiasa dalam lindungan Allah.',
+      sampleBody: 'Awali pagi dengan Dzikir & Doa Pagi agar senantiasa dalam lindungan Allah, dari Aplikasi Luthfi Hijrah.',
       reaction: 'doa',
     },
     {
@@ -191,7 +191,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'doaSoreTime',
       title: 'Dzikir & Doa Sore',
       desc: 'Pengingat membaca dzikir petang dan doa syukur menjelang malam.',
-      sampleBody: 'Waktunya Dzikir & Doa Sore untuk ketenangan hati di penghujung hari.',
+      sampleBody: 'Waktunya Dzikir & Doa Sore untuk ketenangan hati di penghujung hari, dari Aplikasi Luthfi Hijrah.',
       reaction: 'tasbih',
     },
   ];

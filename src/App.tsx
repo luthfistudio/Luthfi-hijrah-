@@ -14,23 +14,29 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  Wallet,
+  X,
 } from 'lucide-react';
 import { AuthGate } from './components/AuthGate';
 import { AuthModal } from './components/AuthModal';
+import { DonationPanel } from './components/DonationPanel';
 import { HadithDoaPanel } from './components/HadithDoaPanel';
 import { HijriCalendarPanel } from './components/HijriCalendarPanel';
 import { KisahNabiPanel } from './components/KisahNabiPanel';
 import { MengajiPanel } from './components/MengajiPanel';
-import { OwnerPanel } from './components/OwnerPanel';
+import { OwnerPanel, type OwnerTab } from './components/OwnerPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PraktekIbadahPanel } from './components/PraktekIbadahPanel';
 import { PrayerSchedulePanel, type BerandaSubView } from './components/PrayerSchedulePanel';
 import { QiblaCompassPanel } from './components/QiblaCompassPanel';
 import { QuranReaderPanel, type QuranJumpTarget } from './components/QuranReaderPanel';
 import { ReminderSettingsPanel } from './components/ReminderSettingsPanel';
+import { RunningTextBar } from './components/RunningTextBar';
 import { SplashLoader } from './components/SplashLoader';
 import { TasbihPanel } from './components/TasbihPanel';
+import { useAppConfig } from './contexts/AppConfigContext';
 import { useAuth } from './contexts/AuthContext';
+import { useOwnerRealtimeAlerts } from './hooks/useOwnerRealtimeAlerts';
 import { ADZAN_TRACKS, CITIES, type CityOption } from './data/cities';
 import {
   initMobileAudioUnlockListener,
@@ -42,6 +48,7 @@ import {
   type AdzanPhase,
 } from './lib/audioEngine';
 import {
+  buildUpcomingReminderEntries,
   ensureNativeNotificationPermission,
   isNativeMobileApp,
   syncNativeAdzanSchedule,
@@ -52,6 +59,7 @@ import {
   syncAdzanAlarmToNative,
   syncCityToNativeWidgets,
   syncQuranLastReadToNativeWidgets,
+  syncRemindersToNative,
   testNativeAdzanPlayback,
 } from './lib/nativeWidgetBridge';
 import {
@@ -63,7 +71,7 @@ import {
 } from './lib/notifications';
 import { backgroundAutoCacheAllSurahs, getSurahOffline } from './lib/offlineQuran';
 
-type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'nabi' | 'hadits' | 'doa' | 'owner';
+type TopSection = 'sholat' | 'quran' | 'mengaji' | 'ibadah' | 'nabi' | 'hadits' | 'doa' | 'donasi' | 'owner';
 type IbadahSubTool = 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat';
 
 const CITY_STORAGE_KEY = 'luthfi_hijrah_city';
@@ -87,13 +95,25 @@ function formatHHMM(date: Date, timeZone: string): string {
 }
 
 export default function App() {
-  const { user, authReady, isOwner, lastRead } = useAuth();
+  const { user, authReady, isOwner, canOpenOwnerPanel, lastRead } = useAuth();
+  const { config } = useAppConfig();
   const [showSplash, setShowSplash] = useState(true);
   const [section, setSection] = useState<TopSection>('sholat');
+  const [ownerTab, setOwnerTab] = useState<OwnerTab>('tampilan');
   const [berandaView, setBerandaView] = useState<BerandaSubView>('utama');
   const [ibadahTool, setIbadahTool] = useState<IbadahSubTool>('praktek');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [quranJumpTarget, setQuranJumpTarget] = useState<QuranJumpTarget | null>(null);
+
+  const handleNavigateOwnerAlert = useCallback((target: 'donasi' | 'pengguna') => {
+    setOwnerTab(target);
+    setSection('owner');
+  }, []);
+
+  const ownerAlerts = useOwnerRealtimeAlerts({
+    enabled: Boolean(authReady && isOwner),
+    onNavigateOwner: handleNavigateOwnerAlert,
+  });
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [selectedCity, setSelectedCity] = useState<CityOption>(() => {
@@ -160,11 +180,28 @@ export default function App() {
   const [isCompactLandscape, setIsCompactLandscape] = useState(false);
   const firedEventsRef = useRef<Set<string>>(new Set());
   const nativeAdzanAlarmActiveRef = useRef(false);
+  const nativeReminderAlarmActiveRef = useRef(false);
   const handleSplashComplete = useCallback(() => setShowSplash(false), []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('battery-saver', batterySaver);
   }, [batterySaver]);
+
+  // Always jump back to top when switching main tabs or sub-tabs
+  useEffect(() => {
+    const scrollTop = () => {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    scrollTop();
+    const rafId = window.requestAnimationFrame(scrollTop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [section, berandaView, ibadahTool]);
 
   const handleToggleBatterySaver = useCallback((val: boolean) => {
     setBatterySaver(val);
@@ -205,6 +242,7 @@ export default function App() {
     const syncAll = async () => {
       const enabled = autoAdzanEnabled || reminders.adzanAlert;
       let nativeSynced = false;
+      let nativeRemindersSynced = false;
 
       if (isNativeAndroidApp()) {
         const coords = new Coordinates(selectedCity.lat, selectedCity.lng);
@@ -234,12 +272,17 @@ export default function App() {
           trackUrl: activeTrack.url,
           alarms,
         });
+
+        const reminderItems = await buildUpcomingReminderEntries(reminders, 3);
+        nativeRemindersSynced = await syncRemindersToNative(reminderItems);
       }
 
       if (!active) return;
       nativeAdzanAlarmActiveRef.current = nativeSynced;
+      nativeReminderAlarmActiveRef.current = nativeRemindersSynced;
       await syncNativeAdzanSchedule(selectedCity, reminders, autoAdzanEnabled, {
         skipAdzanLocalNotif: nativeSynced,
+        skipReminderLocalNotif: nativeRemindersSynced,
       });
     };
 
@@ -281,12 +324,12 @@ export default function App() {
     };
   }, [lastRead?.ayahNumber, lastRead?.surahName, lastRead?.surahNumber]);
 
-  // Guard owner-only route
+  // Guard owner-only route (allow APK pending setup screen for @touwengs)
   useEffect(() => {
-    if (section === 'owner' && !isOwner) {
+    if (section === 'owner' && !canOpenOwnerPanel) {
       setSection('sholat');
     }
-  }, [isOwner, section]);
+  }, [canOpenOwnerPanel, section]);
 
   // Once signed in on APK, silently cache all 114 Al-Qur'an surahs in background for full offline access
   useEffect(() => {
@@ -559,35 +602,35 @@ export default function App() {
         hhmm: reminders.quranSubuhTime,
         id: 'quran-subuh',
         title: "Tilawah Al-Qur'an Ba'da Subuh",
-        body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh.",
+        body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh, dari Aplikasi Luthfi Hijrah.",
       },
       {
         enabled: reminders.quranMaghrib,
         hhmm: reminders.quranMaghribTime,
         id: 'quran-maghrib',
         title: "Tilawah Al-Qur'an Ba'da Maghrib",
-        body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib.",
+        body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib, dari Aplikasi Luthfi Hijrah.",
       },
       {
         enabled: reminders.mengajiHarian,
         hhmm: reminders.mengajiHarianTime,
         id: 'mengaji-harian',
-        title: 'Mengaji Harian — Luthfi Hijrah',
-        body: 'Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid.',
+        title: 'Mengaji Harian',
+        body: 'Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid, dari Aplikasi Luthfi Hijrah.',
       },
       {
         enabled: reminders.doaPagi,
         hhmm: reminders.doaPagiTime,
         id: 'doa-pagi',
         title: 'Dzikir & Doa Pagi',
-        body: 'Awali pagi Anda dengan dzikir dan doa perlindungan.',
+        body: 'Awali pagi Anda dengan dzikir dan doa perlindungan, dari Aplikasi Luthfi Hijrah.',
       },
       {
         enabled: reminders.doaSore,
         hhmm: reminders.doaSoreTime,
         id: 'doa-sore',
         title: 'Dzikir & Doa Sore',
-        body: 'Jangan lewatkan dzikir dan doa petang hari ini.',
+        body: 'Jangan lewatkan dzikir dan doa petang hari ini, dari Aplikasi Luthfi Hijrah.',
       },
     ];
 
@@ -595,6 +638,9 @@ export default function App() {
       const eventId = `${todayKey}-${item.id}`;
       if (item.enabled && item.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
         firedEventsRef.current.add(eventId);
+        if (nativeReminderAlarmActiveRef.current) {
+          continue;
+        }
         void dispatchIslamicNotification(item.title, item.body, eventId);
       }
     }
@@ -623,6 +669,9 @@ export default function App() {
       const eventId = `${todayKey}-${hCheck.id}`;
       if (hCheck.enabled && hCheck.hhmm === currentHHMM && !firedEventsRef.current.has(eventId)) {
         firedEventsRef.current.add(eventId);
+        if (nativeReminderAlarmActiveRef.current) {
+          continue;
+        }
         void dispatchRandomHadithNotification(hCheck.slot, eventId);
       }
     }
@@ -647,7 +696,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#022C22] flex items-center justify-center px-6 text-amber-100">
         <div className="text-center space-y-3">
-          <p className="font-display text-3xl font-bold">Luthfi Hijrah</p>
+          <p className="font-display text-3xl font-bold">{config.appName}</p>
           <p className="text-xs text-emerald-100/75">Memeriksa sesi akun...</p>
         </div>
       </div>
@@ -667,6 +716,7 @@ export default function App() {
     { id: 'nabi', label: '25 Nabi' },
     { id: 'hadits', label: 'Hadits' },
     { id: 'doa', label: 'Doa' },
+    { id: 'donasi', label: 'Donasi' },
   ];
 
   const handleOpenIbadahTool = (tool: IbadahSubTool) => {
@@ -676,8 +726,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F7F8F6] text-[#10211B] pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-12">
-      {/* Clean Top Header */}
+      {/* Clean Top Header with Running Text Ticker Bar */}
       <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <RunningTextBar onClick={() => setSection('donasi')} />
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           {/* Zone 1: Brand Wordmark */}
           <button
@@ -688,7 +739,7 @@ export default function App() {
             }}
             className="font-display text-xl sm:text-2xl font-bold tracking-wide text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Luthfi Hijrah
+            {config.appName}
           </button>
 
           {/* Zone 2: 6 concise single-line nav links */}
@@ -719,7 +770,7 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
             <div className="flex flex-col items-end justify-center gap-0.5 shrink-0">
-              {isOwner && (
+              {canOpenOwnerPanel && (
                 <button
                   type="button"
                   onClick={() => setSection('owner')}
@@ -731,13 +782,18 @@ export default function App() {
                 >
                   <ShieldCheck className="h-3 w-3 text-amber-800 shrink-0" />
                   <span>Panel Owner</span>
+                  {ownerAlerts.unreadCount > 0 && (
+                    <span className="ml-0.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
+                      {ownerAlerts.unreadCount}
+                    </span>
+                  )}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isOwner ? 'min-h-[30px] py-1' : 'min-h-[38px] py-2'
+                  canOpenOwnerPanel ? 'min-h-[30px] py-1' : 'min-h-[38px] py-2'
                 }`}
               >
                 {user.photoURL ? (
@@ -792,6 +848,62 @@ export default function App() {
           </div>
         )}
       </header>
+
+      {/* In-App Real-Time Owner Alert Toast Banner */}
+      {isOwner && ownerAlerts.activeToast && (
+        <div
+          role="alert"
+          className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+72px)] z-50 w-[min(92vw,460px)] -translate-x-1/2 rounded-2xl border border-amber-400 bg-[#022C22] p-3.5 text-white shadow-xl"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400 text-emerald-950 shrink-0">
+              {ownerAlerts.activeToast.kind === 'donation' ? (
+                <Wallet className="h-4 w-4" />
+              ) : (
+                <Bell className="h-4 w-4" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-xs font-bold text-amber-200 truncate">
+                {ownerAlerts.activeToast.title}
+              </p>
+              <p className="text-[11px] text-emerald-50/90 leading-snug line-clamp-2">
+                {ownerAlerts.activeToast.body}
+              </p>
+              <div className="pt-1.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = ownerAlerts.activeToast?.targetTab || 'donasi';
+                    ownerAlerts.dismissToast();
+                    handleNavigateOwnerAlert(target);
+                  }}
+                  className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-emerald-950 hover:bg-amber-300 cursor-pointer"
+                >
+                  {ownerAlerts.activeToast.targetTab === 'donasi'
+                    ? 'Periksa Donasi →'
+                    : 'Lihat Pengguna →'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => ownerAlerts.dismissToast()}
+                  className="text-[11px] font-medium text-emerald-100/80 hover:text-white cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Tutup pemberitahuan"
+              onClick={() => ownerAlerts.dismissToast()}
+              className="rounded-lg p-1 text-emerald-100/70 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Container */}
       <main
@@ -908,22 +1020,30 @@ export default function App() {
 
         {section === 'doa' && <HadithDoaPanel mode="doa" />}
 
-        {section === 'owner' && isOwner && <OwnerPanel />}
+        {section === 'donasi' && <DonationPanel />}
+
+        {section === 'owner' && canOpenOwnerPanel && (
+          <OwnerPanel
+            initialTab={ownerTab}
+            onTabChange={setOwnerTab}
+            alertState={ownerAlerts}
+          />
+        )}
       </main>
 
       {/* Quiet Editorial Footer */}
       <footer className="mx-auto max-w-6xl border-t border-emerald-900/10 px-4 py-6 sm:px-6 text-xs text-emerald-900/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <p>© {new Date().getFullYear()} Luthfi Hijrah · Aplikasi Ibadah &amp; Al-Qur&apos;an PWA</p>
+        <p>© {new Date().getFullYear()} {config.appName} · Aplikasi Ibadah &amp; Al-Qur&apos;an PWA</p>
         <p>
           Masuk sebagai {user.username ? `@${user.username}` : user.displayName}
           {isOwner ? ' · Owner · Tersinkron Database' : ''}
         </p>
       </footer>
 
-      {/* Mobile Fixed Bottom 7-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode) */}
+      {/* Mobile Fixed Bottom 8-Tab Thumb-Zone Navigation (hidden in compact landscape Quran mode) */}
       <nav
         aria-label="Navigasi utama ponsel"
-        className={`fixed bottom-0 left-0 right-0 z-40 grid min-h-16 grid-cols-7 border-t border-emerald-900/10 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden ${
+        className={`fixed bottom-0 left-0 right-0 z-40 grid min-h-16 grid-cols-8 border-t border-emerald-900/10 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden ${
           isCompactLandscape && section === 'quran' ? 'hidden' : ''
         }`}
       >
@@ -936,6 +1056,7 @@ export default function App() {
             { id: 'nabi', label: 'Nabi', icon: BookMarked },
             { id: 'hadits', label: 'Hadits', icon: ScrollText },
             { id: 'doa', label: 'Doa', icon: HeartHandshake },
+            { id: 'donasi', label: 'Donasi', icon: Wallet },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -948,12 +1069,12 @@ export default function App() {
                 setSection(tab.id);
                 if (tab.id === 'sholat') setBerandaView('utama');
               }}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 px-0.5 text-[9.5px] font-medium transition-colors cursor-pointer ${
                 active ? 'text-emerald-950 font-semibold' : 'text-emerald-900/60'
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? 'text-amber-600' : ''}`} />
-              <span>{tab.label}</span>
+              <Icon className={`h-4 w-4 ${active ? 'text-amber-600' : ''}`} />
+              <span className="truncate max-w-full">{tab.label}</span>
             </button>
           );
         })}
@@ -962,7 +1083,8 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        isOwner={isOwner}
+        isOwner={canOpenOwnerPanel}
+        ownerAlertCount={ownerAlerts.unreadCount}
         onOpenOwner={() => setSection('owner')}
         onOpenReminders={() => handleOpenIbadahTool('pengingat')}
         batterySaver={batterySaver}

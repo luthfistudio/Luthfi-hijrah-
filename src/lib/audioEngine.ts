@@ -202,7 +202,7 @@ export function playBedukPattern(): Promise<void> {
       }
       const doneTimer = globalThis.setTimeout(() => {
         resolve();
-      }, 3200);
+      }, 3600);
       activeBedukTimer.push(doneTimer);
     };
 
@@ -229,6 +229,22 @@ export function playBedukPattern(): Promise<void> {
     }
 
     scheduleStrikes();
+  });
+}
+
+const POST_BEDUK_PAUSE_MS = 1300;
+const POST_INTRO_PAUSE_MS = 1600;
+
+function delayWithCancel(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (sequenceCancelled) {
+      resolve();
+      return;
+    }
+    const timer = globalThis.setTimeout(() => {
+      resolve();
+    }, ms);
+    activeBedukTimer.push(timer);
   });
 }
 
@@ -262,7 +278,8 @@ function playWebIntroMp3(text: string): Promise<boolean> {
       resolve(ok);
     };
 
-    const timer = globalThis.setTimeout(() => finish(false), 6500);
+    // Generous timeout so the full spoken intro never cuts off on slower mobile networks
+    const timer = globalThis.setTimeout(() => finish(false), 14000);
     activeBedukTimer.push(timer);
     audio.onended = () => finish(true);
     audio.onerror = () => finish(false);
@@ -273,11 +290,11 @@ function playWebIntroMp3(text: string): Promise<boolean> {
 export async function speakAdzanAnnouncement(): Promise<void> {
   if (typeof window === 'undefined' || sequenceCancelled) return;
 
-  // On Android APK, speak instantly & offline via native Android TextToSpeech
+  // On Android APK, speak calmly & offline via native Android TextToSpeech
   if (isNativeTtsPlatform()) {
     const res = await speakViaNativeTts(ADZAN_INTRO_TEXT, {
       lang: 'id-ID',
-      rate: 0.94,
+      rate: 0.88,
       pitch: 1.0,
     });
     if (res.ok || sequenceCancelled) return;
@@ -303,24 +320,34 @@ export async function speakAdzanAnnouncement(): Promise<void> {
         utterance.voice = idVoice;
       }
       utterance.lang = 'id-ID';
-      utterance.rate = 0.94;
+      utterance.rate = 0.88;
       utterance.pitch = 1.0;
 
       let settled = false;
+      let started = false;
       const finish = () => {
         if (!settled) {
           settled = true;
+          globalThis.clearTimeout(startTimer);
+          globalThis.clearTimeout(maxTimer);
           resolve();
         }
       };
 
+      // Two-stage timeout: wait calmly for speech to start, then give full window to finish
+      const startTimer = globalThis.setTimeout(() => {
+        if (!started) finish();
+      }, 4500);
+      const maxTimer = globalThis.setTimeout(finish, 15000);
+      activeBedukTimer.push(startTimer, maxTimer);
+
+      utterance.onstart = () => {
+        started = true;
+        globalThis.clearTimeout(startTimer);
+      };
       utterance.onend = finish;
       utterance.onerror = finish;
       window.speechSynthesis.speak(utterance);
-
-      // Keep delay bounded & never hang if speech synthesis stalls
-      const fallbackTimer = globalThis.setTimeout(finish, voices.length === 0 ? 2200 : 6200);
-      activeBedukTimer.push(fallbackTimer);
     } catch {
       resolve();
     }
@@ -459,10 +486,18 @@ export async function triggerFullAdzanSequence(
       await playBedukPattern();
       if (sequenceCancelled) return;
 
-      options?.onPhaseChange?.('voice');
-      await speakAdzanAnnouncement();
+      // Calm pause so beduk resonates completely before voice intro begins
+      await delayWithCancel(POST_BEDUK_PAUSE_MS);
       if (sequenceCancelled) return;
     }
+
+    options?.onPhaseChange?.('voice');
+    await speakAdzanAnnouncement();
+    if (sequenceCancelled) return;
+
+    // Calm pause after intro sentence before the adzan begins
+    await delayWithCancel(POST_INTRO_PAUSE_MS);
+    if (sequenceCancelled) return;
 
     await startSharedAdzanPlayback(trackUrl, options);
   } catch {
@@ -471,6 +506,34 @@ export async function triggerFullAdzanSequence(
     options?.onAutoplayBlocked?.();
     options?.onError?.('Ketuk tombol putar untuk memutar suara adzan di perangkat Anda.');
   }
+}
+
+let activeNoticeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+
+export function stopNoticeAnnouncement(): void {
+  if (activeNoticeTimer !== null) {
+    globalThis.clearTimeout(activeNoticeTimer);
+    activeNoticeTimer = null;
+  }
+  stopActiveLessonAudio();
+}
+
+/**
+ * Plays a gentle reminder chime, waits calmly, then reads non-adzan notification text aloud.
+ * Safely skips if adzan sequence is currently playing so adzan audio is never interrupted.
+ */
+export function speakNoticeAnnouncement(text: string): void {
+  if (typeof window === 'undefined' || isAdzanAudioPlaying) return;
+  const clean = text.replace(/[“”"…]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return;
+
+  stopNoticeAnnouncement();
+  playSoftReminderChime();
+  activeNoticeTimer = globalThis.setTimeout(() => {
+    activeNoticeTimer = null;
+    if (isAdzanAudioPlaying) return;
+    speakArabicLesson('', clean);
+  }, 950);
 }
 
 export function playSoftReminderChime(): void {

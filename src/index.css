@@ -7,14 +7,35 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --lh-primary: #044E3B;
+  --lh-primary-hover: #065F46;
+  --lh-primary-dark: #022C22;
+  --lh-primary-deep: #021D15;
+  --lh-accent: #D4AF37;
+  --lh-accent-dark: #B45309;
+  --lh-bg: #F7F8F6;
+  --lh-surface: #FFFFFF;
+  --lh-soft-bg: #FAFBF9;
+  --lh-text: #10211B;
+  --lh-font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --lh-font-display: "Cormorant Garamond", Georgia, serif;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-family: var(--font-sans);
+    font-family: var(--lh-font-sans, var(--font-sans));
+  }
+
+  body {
+    font-family: var(--lh-font-sans, var(--font-sans));
+    background-color: var(--lh-primary);
+    color: var(--lh-text);
   }
 
   .font-display {
-    font-family: var(--font-display);
+    font-family: var(--lh-font-display, var(--font-display));
   }
 
   .font-arabic {
@@ -111,6 +132,159 @@ html.battery-saver .animate-page-open-prev {
   .animate-spin-slow,
   .animate-page-open-next,
   .animate-page-open-prev {
+    animation: none;
+  }
+}
+
+/* Global Owner-Controlled Theme Engine */
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#044E3B\] {
+  background-color: var(--lh-primary) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .hover\:bg-\[\#065F46\]:hover,
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#065F46\] {
+  background-color: var(--lh-primary-hover) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#022C22\],
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#033A2C\],
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#02241B\]\/65 {
+  background-color: var(--lh-primary-dark) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#F7F8F6\] {
+  background-color: var(--lh-bg) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .bg-\[\#FAFBF9\] {
+  background-color: var(--lh-soft-bg) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .bg-emerald-900,
+html[data-theme]:not([data-theme="emerald"]) .bg-emerald-950 {
+  background-color: var(--lh-primary) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .hover\:bg-emerald-800:hover,
+html[data-theme]:not([data-theme="emerald"]) .hover\:bg-emerald-900:hover {
+  background-color: var(--lh-primary-hover) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .from-\[\#022C22\],
+html[data-theme]:not([data-theme="emerald"]) .from-emerald-950 {
+  --tw-gradient-from: var(--lh-primary-dark) var(--tw-gradient-from-position) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .via-\[\#044E3B\],
+html[data-theme]:not([data-theme="emerald"]) .via-emerald-900 {
+  --tw-gradient-via: var(--lh-primary) var(--tw-gradient-via-position) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .to-\[\#021D15\],
+html[data-theme]:not([data-theme="emerald"]) .to-\[\#021E17\],
+html[data-theme]:not([data-theme="emerald"]) .to-\[\#022C22\] {
+  --tw-gradient-to: var(--lh-primary-deep) var(--tw-gradient-to-position) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .text-\[\#10211B\],
+html[data-theme]:not([data-theme="emerald"]) .text-emerald-950 {
+  color: var(--lh-text) !important;
+}
+html[data-theme]:not([data-theme="emerald"]):not([data-theme="midnight"]) .text-emerald-900,
+html[data-theme]:not([data-theme="emerald"]):not([data-theme="midnight"]) .text-emerald-800 {
+  color: var(--lh-primary) !important;
+}
+html[data-theme]:not([data-theme="emerald"]):not([data-theme="midnight"]) .border-amber-600 {
+  border-color: var(--lh-accent) !important;
+}
+html[data-theme]:not([data-theme="emerald"]) .text-amber-600 {
+  color: var(--lh-accent-dark) !important;
+}
+html[data-theme]:not([data-theme="emerald"]):not([data-theme="midnight"]) .bg-emerald-50,
+html[data-theme]:not([data-theme="emerald"]):not([data-theme="midnight"]) .bg-emerald-50\/60,
+html[data-theme]:not([data-theme="emerald"]):not([data-theme="midnight"]) .hover\:bg-emerald-50:hover {
+  background-color: var(--lh-soft-bg) !important;
+}
+
+/* Midnight (Dark Mode) high-contrast tuning */
+html[data-theme="midnight"] body,
+html[data-theme="midnight"] .bg-\[\#F7F8F6\] {
+  background-color: var(--lh-bg) !important;
+  color: var(--lh-text) !important;
+}
+html[data-theme="midnight"] header,
+html[data-theme="midnight"] nav.fixed,
+html[data-theme="midnight"] .bg-white,
+html[data-theme="midnight"] .bg-white\/95 {
+  background-color: var(--lh-surface) !important;
+  color: var(--lh-text) !important;
+}
+html[data-theme="midnight"] .bg-\[\#FAFBF9\],
+html[data-theme="midnight"] .bg-emerald-50,
+html[data-theme="midnight"] .bg-emerald-50\/60,
+html[data-theme="midnight"] .bg-emerald-950\/5,
+html[data-theme="midnight"] .bg-emerald-950\/\[0\.02\],
+html[data-theme="midnight"] .bg-amber-50,
+html[data-theme="midnight"] .bg-amber-50\/60 {
+  background-color: var(--lh-soft-bg) !important;
+}
+html[data-theme="midnight"] .text-emerald-950,
+html[data-theme="midnight"] .text-emerald-900,
+html[data-theme="midnight"] .text-emerald-800,
+html[data-theme="midnight"] .text-amber-900,
+html[data-theme="midnight"] .text-amber-800,
+html[data-theme="midnight"] .text-\[\#10211B\] {
+  color: #E6F4EF !important;
+}
+html[data-theme="midnight"] .text-emerald-900\/75,
+html[data-theme="midnight"] .text-emerald-900\/70,
+html[data-theme="midnight"] .text-emerald-900\/65,
+html[data-theme="midnight"] .text-emerald-900\/60,
+html[data-theme="midnight"] .text-emerald-800\/75,
+html[data-theme="midnight"] .text-emerald-800\/65 {
+  color: rgba(209, 250, 229, 0.72) !important;
+}
+html[data-theme="midnight"] .text-amber-700,
+html[data-theme="midnight"] .text-amber-600 {
+  color: #FCD34D !important;
+}
+html[data-theme="midnight"] .border-emerald-900\/10,
+html[data-theme="midnight"] .border-emerald-900\/15,
+html[data-theme="midnight"] .border-emerald-900\/20 {
+  border-color: rgba(167, 243, 208, 0.16) !important;
+}
+html[data-theme="midnight"] input,
+html[data-theme="midnight"] textarea,
+html[data-theme="midnight"] select {
+  background-color: #0B1613 !important;
+  color: #ECFDF5 !important;
+  border-color: rgba(167, 243, 208, 0.25) !important;
+}
+html[data-theme="midnight"] .hover\:bg-emerald-50:hover,
+html[data-theme="midnight"] .hover\:bg-emerald-50\/40:hover {
+  background-color: rgba(17, 82, 69, 0.35) !important;
+}
+html[data-theme="midnight"] .ayah-active-highlight {
+  background-color: rgba(212, 175, 55, 0.22);
+}
+
+/* Smooth Running Text Ticker Bar */
+@keyframes lh-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.lh-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: lh-marquee 30s linear infinite;
+  will-change: transform;
+}
+
+.lh-marquee-container:hover .lh-marquee-track {
+  animation-play-state: paused;
+}
+
+html.battery-saver .lh-marquee-track {
+  animation-duration: 50s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lh-marquee-track {
     animation: none;
   }
 }

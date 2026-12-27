@@ -113,6 +113,203 @@
           "maxLength": 160
         }
       }
+    },
+    "AppGlobalConfig": {
+      "title": "AppGlobalConfig",
+      "description": "Owner-controlled global app branding, theme preset, font preset, and donation payment settings synced to all users",
+      "type": "object",
+      "properties": {
+        "appName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "appTagline": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "themeId": {
+          "type": "string",
+          "enum": ["emerald", "midnight", "teal-gold", "royal-blue", "sand-amber", "rosewood"]
+        },
+        "fontId": {
+          "type": "string",
+          "enum": ["jakarta", "poppins", "nunito", "lora", "serif"]
+        },
+        "donationEnabled": {
+          "type": "boolean"
+        },
+        "donationTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "donationDescription": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "donationMinAmount": {
+          "type": "number"
+        },
+        "danaNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "danaAccountName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "qrisImageUrl": {
+          "type": "string",
+          "maxLength": 220000
+        },
+        "qrisMerchantName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "runningTextEnabled": {
+          "type": "boolean"
+        },
+        "runningText": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "appName",
+        "themeId",
+        "fontId",
+        "donationEnabled",
+        "donationMinAmount",
+        "updatedAt"
+      ]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "User donation submission with QRIS or DANA payment proof awaiting owner verification",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "donorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["qris", "dana"]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "proofImageUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 280000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "donorName",
+        "amount",
+        "method",
+        "proofImageUrl",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DonorBoardEntry": {
+      "title": "DonorBoardEntry",
+      "description": "Publicly readable verified donation summary (no transfer proof or email/UID PII) used to build the Top Donors leaderboard",
+      "type": "object",
+      "properties": {
+        "donorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["qris", "dana"]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["donorName", "amount", "method", "verifiedAt"]
+    },
+    "GlobalChatMessage": {
+      "title": "GlobalChatMessage",
+      "description": "Public global community chat message displayed in the Donasi tab",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "authorBadge": {
+          "type": "string",
+          "enum": ["owner", "donor", "member"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "authorName", "authorBadge", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -127,6 +324,22 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Admin/Owner UID marker managed exclusively via Firebase Console"
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AppGlobalConfig" },
+      "description": "Global app configuration document (only docId == 'global' is publicly readable, writable exclusively by admins)"
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/DonationRecord" },
+      "description": "Donation proof submissions readable by donor or admin, writable by donor on create with pending status and verifiable by admin only"
+    },
+    "/donorBoard/{entryId}": {
+      "schema": { "$ref": "#/entities/DonorBoardEntry" },
+      "description": "Publicly readable verified donation summary without PII for Top Donors leaderboard; writable exclusively by admins"
+    },
+    "/globalChat/{messageId}": {
+      "schema": { "$ref": "#/entities/GlobalChatMessage" },
+      "description": "Global community chat messages readable publicly; writable by authenticated users with matching UID and non-owner badge (unless admin)"
     }
   }
 }

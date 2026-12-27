@@ -65,8 +65,63 @@ const DATA_DIR = path.join(ROOT_DIR, '.data');
 const WA_USERS_FILE = path.join(DATA_DIR, 'whatsapp_users.json');
 const APP_USERS_FILE = path.join(DATA_DIR, 'app_users.json');
 const APP_CONFIG_FILE = path.join(DATA_DIR, 'app_config.json');
+const GLOBAL_BRAND_CONFIG_FILE = path.join(DATA_DIR, 'global_app_config.json');
+const DONATIONS_FILE = path.join(DATA_DIR, 'donations.json');
+const GLOBAL_CHAT_FILE = path.join(DATA_DIR, 'global_chat.json');
 const SESSION_COOKIE_NAME = 'luthfi_session';
 const RUNTIME_SESSION_FALLBACK = crypto.randomBytes(32).toString('hex');
+
+const VALID_THEME_IDS = new Set([
+  'emerald',
+  'midnight',
+  'teal-gold',
+  'royal-blue',
+  'sand-amber',
+  'rosewood',
+]);
+const VALID_FONT_IDS = new Set(['jakarta', 'poppins', 'nunito', 'lora', 'serif']);
+
+interface GlobalAppConfigRecord {
+  appName: string;
+  appTagline: string;
+  themeId: string;
+  fontId: string;
+  donationEnabled: boolean;
+  donationTitle: string;
+  donationDescription: string;
+  donationMinAmount: number;
+  danaNumber: string;
+  danaAccountName: string;
+  qrisImageUrl: string;
+  qrisMerchantName: string;
+  runningTextEnabled: boolean;
+  runningText: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+interface GlobalChatServerRecord {
+  id: string;
+  uid: string;
+  authorName: string;
+  authorBadge: 'owner' | 'donor' | 'member';
+  text: string;
+  createdAt: string;
+}
+
+interface DonationServerRecord {
+  id: string;
+  uid: string;
+  donorName: string;
+  amount: number;
+  method: 'qris' | 'dana';
+  message: string;
+  proofImageUrl: string;
+  status: 'pending' | 'verified' | 'rejected';
+  adminNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 interface AppReleaseConfig {
   githubRepo: string;
@@ -212,6 +267,160 @@ function writeAppReleaseConfig(cfg: AppReleaseConfig): void {
   ensureDataDir();
   fs.writeFileSync(APP_CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf8');
   cachedApkStatus = null;
+}
+
+const DEFAULT_GLOBAL_BRAND_CONFIG: GlobalAppConfigRecord = {
+  appName: 'Luthfi Hijrah',
+  appTagline: "Sahabat Ibadah Harian, Al-Qur'an 114 Surah, Hadits & Panduan Mengaji",
+  themeId: 'emerald',
+  fontId: 'jakarta',
+  donationEnabled: true,
+  donationTitle: 'Infaq & Donasi Dukungan Aplikasi',
+  donationDescription:
+    'Bantu pengembangan dan perawatan aplikasi ibadah agar tetap gratis, bebas iklan, dan bermanfaat bagi semakin banyak umat. Nominal mulai Rp 10.000 seikhlasnya.',
+  donationMinAmount: 10000,
+  danaNumber: '',
+  danaAccountName: 'Owner Luthfi Hijrah',
+  qrisImageUrl: '',
+  qrisMerchantName: 'Luthfi Hijrah',
+  runningTextEnabled: true,
+  runningText:
+    'Mari beramal jariyah & dukung pengembangan aplikasi ibadah mulai Rp 10.000 melalui tab Donasi (QRIS & DANA). Jazakallahu khairan kepada seluruh donatur!',
+  updatedAt: '',
+};
+
+function isSafeImageDataUrlOrHttps(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > maxLen) return '';
+  if (/^https:\/\/[^\s<>"]+$/i.test(trimmed)) return trimmed;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) return trimmed;
+  return '';
+}
+
+function sanitizeGlobalBrandConfig(
+  raw: Partial<GlobalAppConfigRecord> | null | undefined,
+): GlobalAppConfigRecord {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_GLOBAL_BRAND_CONFIG };
+  }
+  const appName =
+    typeof raw.appName === 'string' && raw.appName.trim()
+      ? raw.appName.trim().slice(0, 60)
+      : DEFAULT_GLOBAL_BRAND_CONFIG.appName;
+  const appTagline =
+    typeof raw.appTagline === 'string' && raw.appTagline.trim()
+      ? raw.appTagline.trim().slice(0, 140)
+      : DEFAULT_GLOBAL_BRAND_CONFIG.appTagline;
+  const themeId =
+    typeof raw.themeId === 'string' && VALID_THEME_IDS.has(raw.themeId)
+      ? raw.themeId
+      : DEFAULT_GLOBAL_BRAND_CONFIG.themeId;
+  const fontId =
+    typeof raw.fontId === 'string' && VALID_FONT_IDS.has(raw.fontId)
+      ? raw.fontId
+      : DEFAULT_GLOBAL_BRAND_CONFIG.fontId;
+  const minRaw = Number(raw.donationMinAmount);
+  const donationMinAmount =
+    Number.isFinite(minRaw) && minRaw >= 10000 && minRaw <= 100000000
+      ? Math.round(minRaw)
+      : 10000;
+
+  return {
+    appName,
+    appTagline,
+    themeId,
+    fontId,
+    donationEnabled:
+      typeof raw.donationEnabled === 'boolean' ? raw.donationEnabled : true,
+    donationTitle:
+      typeof raw.donationTitle === 'string' && raw.donationTitle.trim()
+        ? raw.donationTitle.trim().slice(0, 80)
+        : DEFAULT_GLOBAL_BRAND_CONFIG.donationTitle,
+    donationDescription:
+      typeof raw.donationDescription === 'string'
+        ? raw.donationDescription.trim().slice(0, 400)
+        : DEFAULT_GLOBAL_BRAND_CONFIG.donationDescription,
+    donationMinAmount,
+    danaNumber:
+      typeof raw.danaNumber === 'string'
+        ? raw.danaNumber.trim().replace(/[^\d+\-\s]/g, '').slice(0, 32)
+        : '',
+    danaAccountName:
+      typeof raw.danaAccountName === 'string'
+        ? raw.danaAccountName.trim().slice(0, 80)
+        : DEFAULT_GLOBAL_BRAND_CONFIG.danaAccountName,
+    qrisImageUrl: isSafeImageDataUrlOrHttps(raw.qrisImageUrl, 220000),
+    qrisMerchantName:
+      typeof raw.qrisMerchantName === 'string'
+        ? raw.qrisMerchantName.trim().slice(0, 80)
+        : appName,
+    runningTextEnabled:
+      typeof raw.runningTextEnabled === 'boolean' ? raw.runningTextEnabled : true,
+    runningText:
+      typeof raw.runningText === 'string' && raw.runningText.trim()
+        ? raw.runningText.trim().slice(0, 260)
+        : DEFAULT_GLOBAL_BRAND_CONFIG.runningText,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy.slice(0, 128) : undefined,
+  };
+}
+
+function readGlobalBrandConfig(): GlobalAppConfigRecord {
+  ensureDataDir();
+  if (!fs.existsSync(GLOBAL_BRAND_CONFIG_FILE)) {
+    return { ...DEFAULT_GLOBAL_BRAND_CONFIG };
+  }
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(GLOBAL_BRAND_CONFIG_FILE, 'utf8'),
+    ) as Partial<GlobalAppConfigRecord>;
+    return sanitizeGlobalBrandConfig(parsed);
+  } catch {
+    return { ...DEFAULT_GLOBAL_BRAND_CONFIG };
+  }
+}
+
+function writeGlobalBrandConfig(cfg: GlobalAppConfigRecord): void {
+  ensureDataDir();
+  fs.writeFileSync(GLOBAL_BRAND_CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf8');
+}
+
+function readDonations(): DonationServerRecord[] {
+  ensureDataDir();
+  if (!fs.existsSync(DONATIONS_FILE)) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(DONATIONS_FILE, 'utf8'));
+    return Array.isArray(parsed) ? (parsed as DonationServerRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDonations(items: DonationServerRecord[]): void {
+  ensureDataDir();
+  fs.writeFileSync(DONATIONS_FILE, JSON.stringify(items, null, 2), 'utf8');
+}
+
+function readGlobalChat(): GlobalChatServerRecord[] {
+  ensureDataDir();
+  if (!fs.existsSync(GLOBAL_CHAT_FILE)) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(GLOBAL_CHAT_FILE, 'utf8'));
+    return Array.isArray(parsed) ? (parsed as GlobalChatServerRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGlobalChat(items: GlobalChatServerRecord[]): void {
+  ensureDataDir();
+  fs.writeFileSync(GLOBAL_CHAT_FILE, JSON.stringify(items, null, 2), 'utf8');
 }
 
 async function resolveApkReleaseStatus(forceRefresh = false): Promise<ApkReleaseStatus> {
@@ -602,7 +811,9 @@ async function verifyFirebaseIdToken(idToken: string): Promise<{
 }> {
   const parts = idToken.split('.');
   if (parts.length !== 3) {
-    throw new Error('Format token tidak valid');
+    throw new Error(
+      'Sesi Owner tidak valid atau sudah berakhir. Silakan klik foto profil → Keluar (Logout), lalu masuk kembali dengan akun @TOUWENGS atau Google Owner (ahmadlthfi10@gmail.com).',
+    );
   }
   const [headerB64, payloadB64, sigB64] = parts;
   const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
@@ -1376,6 +1587,9 @@ async function startServer(): Promise<void> {
     res.json({ user: updated });
   });
 
+  const OWNER_SESSION_EXPIRED_MSG =
+    'Sesi Owner sudah berakhir atau belum terverifikasi. Silakan klik foto profil → Keluar (Logout), lalu masuk kembali dengan akun @TOUWENGS atau Google Owner (ahmadlthfi10@gmail.com).';
+
   async function verifyOwnerAccess(req: Request): Promise<boolean> {
     const session = extractVerifiedSession(req);
     if (session && session.method === 'username' && session.sub === OWNER_USERNAME) {
@@ -1386,12 +1600,18 @@ async function startServer(): Promise<void> {
     }
 
     const authHeader = req.headers.authorization || '';
-    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    if (!idToken) {
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    // Custom @touwengs HMAC session tokens have 2 parts (payload.sig), not 3 JWT parts.
+    // Never pass a non-JWT or stale session token into Firebase ID token verification.
+    if (!idToken || idToken.split('.').length !== 3) {
       return false;
     }
-    const decoded = await verifyFirebaseIdToken(idToken);
-    return decoded.email === OWNER_EMAIL && decoded.email_verified === true;
+    try {
+      const decoded = await verifyFirebaseIdToken(idToken);
+      return decoded.email === OWNER_EMAIL && decoded.email_verified === true;
+    } catch {
+      return false;
+    }
   }
 
   // Public Android APK Release status for web download button
@@ -1410,7 +1630,7 @@ async function startServer(): Promise<void> {
     try {
       const authorized = await verifyOwnerAccess(req);
       if (!authorized) {
-        res.status(403).json({ error: 'Akses khusus Owner Luthfi Hijrah.' });
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
         return;
       }
       const config = readAppReleaseConfig();
@@ -1418,7 +1638,7 @@ async function startServer(): Promise<void> {
       res.json({ config, status });
     } catch (err) {
       res.status(403).json({
-        error: err instanceof Error ? err.message : 'Verifikasi owner gagal',
+        error: err instanceof Error ? err.message : OWNER_SESSION_EXPIRED_MSG,
       });
     }
   });
@@ -1431,7 +1651,7 @@ async function startServer(): Promise<void> {
       }
       const authorized = await verifyOwnerAccess(req);
       if (!authorized) {
-        res.status(403).json({ error: 'Akses khusus Owner Luthfi Hijrah.' });
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
         return;
       }
 
@@ -1482,7 +1702,7 @@ async function startServer(): Promise<void> {
     try {
       const authorizedOwner = await verifyOwnerAccess(req);
       if (!authorizedOwner) {
-        res.status(403).json({ error: 'Akses ditolak. Khusus Owner Luthfi Hijrah.' });
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
         return;
       }
 
@@ -1520,6 +1740,348 @@ async function startServer(): Promise<void> {
       res.status(403).json({
         error: err instanceof Error ? err.message : 'Verifikasi owner gagal',
       });
+    }
+  });
+
+  async function resolveRequestUid(req: Request): Promise<string | null> {
+    const session = extractVerifiedSession(req);
+    if (session?.uid) return session.uid;
+    const authHeader = req.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!bearer) return null;
+    try {
+      const decoded = await verifyFirebaseIdToken(bearer);
+      return decoded.uid || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Public global branding, theme, font, and donation configuration
+  app.get('/api/app-config', (_req: Request, res: Response) => {
+    res.json({ config: readGlobalBrandConfig() });
+  });
+
+  // Owner-only global branding, theme, font, and donation payment settings
+  app.put('/api/owner/app-config', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
+        return;
+      }
+      const body = (req.body || {}) as Partial<GlobalAppConfigRecord>;
+      const prev = readGlobalBrandConfig();
+      const rawQris =
+        typeof body.qrisImageUrl === 'string' ? body.qrisImageUrl.trim() : prev.qrisImageUrl;
+      if (rawQris && !isSafeImageDataUrlOrHttps(rawQris, 220000)) {
+        res.status(400).json({
+          error: 'Gambar QRIS tidak valid atau ukurannya melebihi batas kompresi.',
+        });
+        return;
+      }
+      const next = sanitizeGlobalBrandConfig({
+        ...prev,
+        ...body,
+        qrisImageUrl: rawQris,
+        updatedAt: new Date().toISOString(),
+        updatedBy: (await resolveRequestUid(req)) || 'owner',
+      });
+      writeGlobalBrandConfig(next);
+      res.json({ ok: true, config: next });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal menyimpan pengaturan aplikasi.',
+      });
+    }
+  });
+
+  // Authenticated user submits donation transfer proof
+  app.post('/api/donations', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const uid = await resolveRequestUid(req);
+      if (!uid) {
+        res.status(401).json({ error: 'Silakan masuk terlebih dahulu untuk mengirim bukti donasi.' });
+        return;
+      }
+      const cfg = readGlobalBrandConfig();
+      if (!cfg.donationEnabled) {
+        res.status(400).json({ error: 'Layanan donasi sedang ditutup sementara.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        id?: string;
+        donorName?: string;
+        amount?: number;
+        method?: string;
+        message?: string;
+        proofImageUrl?: string;
+      };
+      const donorName = String(body.donorName || '').trim().slice(0, 80);
+      if (!donorName) {
+        res.status(400).json({ error: 'Nama donatur wajib diisi.' });
+        return;
+      }
+      const amount = Math.round(Number(body.amount));
+      const minAllowed = Math.max(10000, cfg.donationMinAmount || 10000);
+      if (!Number.isFinite(amount) || amount < minAllowed || amount > 1000000000) {
+        res.status(400).json({
+          error: `Nominal donasi minimal Rp ${minAllowed.toLocaleString('id-ID')}.`,
+        });
+        return;
+      }
+      const method = body.method === 'dana' ? 'dana' : body.method === 'qris' ? 'qris' : null;
+      if (!method) {
+        res.status(400).json({ error: 'Metode pembayaran harus QRIS atau DANA.' });
+        return;
+      }
+      const proofImageUrl = isSafeImageDataUrlOrHttps(body.proofImageUrl, 280000);
+      if (!proofImageUrl) {
+        res.status(400).json({
+          error: 'Bukti transfer wajib berupa gambar valid (JPG/PNG/WebP).',
+        });
+        return;
+      }
+      const message = String(body.message || '').trim().slice(0, 300);
+      const customId =
+        typeof body.id === 'string' && /^[a-zA-Z0-9_-]{4,80}$/.test(body.id)
+          ? body.id
+          : `don_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const nowIso = new Date().toISOString();
+
+      const record: DonationServerRecord = {
+        id: customId,
+        uid,
+        donorName,
+        amount,
+        method,
+        message,
+        proofImageUrl,
+        status: 'pending',
+        adminNote: '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const existing = readDonations().filter((d) => d.id !== record.id);
+      existing.unshift(record);
+      writeDonations(existing.slice(0, 1000));
+      res.status(201).json({ ok: true, donation: record });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal mengirim bukti donasi.',
+      });
+    }
+  });
+
+  // Current authenticated user reads their own donation history
+  app.get('/api/donations/mine', async (req: Request, res: Response) => {
+    const uid = await resolveRequestUid(req);
+    if (!uid) {
+      res.status(401).json({ error: 'Silakan masuk terlebih dahulu.' });
+      return;
+    }
+    const mine = readDonations()
+      .filter((d) => d.uid === uid)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    res.json({ donations: mine });
+  });
+
+  // Owner lists all donations
+  app.get('/api/owner/donations', async (req: Request, res: Response) => {
+    try {
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
+        return;
+      }
+      const list = readDonations().sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      res.json({ donations: list });
+    } catch {
+      res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
+    }
+  });
+
+  // Owner verifies/rejects donation
+  app.patch('/api/owner/donations/:id', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
+        return;
+      }
+      const id = String(req.params.id || '');
+      const body = (req.body || {}) as { status?: string; adminNote?: string };
+      if (body.status !== 'pending' && body.status !== 'verified' && body.status !== 'rejected') {
+        res.status(400).json({ error: 'Status donasi tidak valid.' });
+        return;
+      }
+      const items = readDonations();
+      const idx = items.findIndex((d) => d.id === id);
+      if (idx < 0) {
+        res.status(404).json({ error: 'Data donasi tidak ditemukan.' });
+        return;
+      }
+      items[idx] = {
+        ...items[idx],
+        status: body.status,
+        adminNote:
+          typeof body.adminNote === 'string'
+            ? body.adminNote.trim().slice(0, 200)
+            : items[idx].adminNote,
+        updatedAt: new Date().toISOString(),
+      };
+      writeDonations(items);
+      res.json({ ok: true, donation: items[idx] });
+    } catch {
+      res.status(400).json({ error: 'Gagal memperbarui status donasi.' });
+    }
+  });
+
+  // Owner deletes a donation record
+  app.delete('/api/owner/donations/:id', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
+        return;
+      }
+      const id = String(req.params.id || '');
+      const items = readDonations();
+      const next = items.filter((d) => d.id !== id);
+      if (next.length === items.length) {
+        res.status(404).json({ error: 'Data donasi tidak ditemukan.' });
+        return;
+      }
+      writeDonations(next);
+      res.json({ ok: true });
+    } catch {
+      res.status(400).json({ error: 'Gagal menghapus data donasi.' });
+    }
+  });
+
+  // Public-safe verified donor leaderboard (NO proof images, NO UIDs, NO emails)
+  app.get('/api/donations/leaderboard', (_req: Request, res: Response) => {
+    const entries = readDonations()
+      .filter((d) => d.status === 'verified')
+      .map((d) => ({
+        id: d.id,
+        donorName: d.donorName,
+        amount: d.amount,
+        method: d.method,
+        message: d.message ? d.message.slice(0, 160) : '',
+        verifiedAt: d.updatedAt || d.createdAt,
+      }));
+    res.json({ entries });
+  });
+
+  // Public read of latest global chat messages in Donasi tab
+  app.get('/api/chat/global', (_req: Request, res: Response) => {
+    const messages = readGlobalChat()
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+      .slice(-80);
+    res.json({ messages });
+  });
+
+  // Authenticated user posts a message to global chat
+  app.post('/api/chat/global', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const uid = await resolveRequestUid(req);
+      if (!uid) {
+        res.status(401).json({ error: 'Silakan masuk terlebih dahulu untuk mengirim pesan.' });
+        return;
+      }
+      const body = (req.body || {}) as {
+        id?: string;
+        authorName?: string;
+        text?: string;
+      };
+      const text = String(body.text || '').trim().slice(0, 300);
+      if (!text) {
+        res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+        return;
+      }
+      const authorName = String(body.authorName || 'Jamaah').trim().slice(0, 60) || 'Jamaah';
+      const ownerOk = await verifyOwnerAccess(req);
+      const userDonations = readDonations().filter((d) => d.uid === uid);
+      const hasSubmittedProof = userDonations.some(
+        (d) => Boolean(d.proofImageUrl) && d.proofImageUrl.trim().length >= 10,
+      );
+      if (!ownerOk && !hasSubmittedProof) {
+        res.status(403).json({
+          error:
+            'Kirim Chat Global belum terbuka. Silakan berdonasi (minimal Rp 10.000) dan unggah bukti transfer terlebih dahulu.',
+        });
+        return;
+      }
+      const isDonor = userDonations.some((d) => d.status === 'verified');
+      const authorBadge: 'owner' | 'donor' | 'member' = ownerOk
+        ? 'owner'
+        : isDonor
+          ? 'donor'
+          : 'member';
+      const msgId =
+        typeof body.id === 'string' && /^[a-zA-Z0-9_-]{4,80}$/.test(body.id)
+          ? body.id
+          : `msg_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+      const record: GlobalChatServerRecord = {
+        id: msgId,
+        uid,
+        authorName,
+        authorBadge,
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      const list = readGlobalChat().filter((m) => m.id !== record.id);
+      list.push(record);
+      writeGlobalChat(list.slice(-200));
+      res.status(201).json({ ok: true, message: record });
+    } catch {
+      res.status(400).json({ error: 'Gagal mengirim pesan chat global.' });
+    }
+  });
+
+  // Owner deletes a global chat message
+  app.delete('/api/owner/chat/global/:id', async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedCsrfRequest(req)) {
+        res.status(403).json({ error: 'Permintaan tidak diizinkan.' });
+        return;
+      }
+      const authorized = await verifyOwnerAccess(req);
+      if (!authorized) {
+        res.status(403).json({ error: OWNER_SESSION_EXPIRED_MSG });
+        return;
+      }
+      const id = String(req.params.id || '');
+      const items = readGlobalChat();
+      const next = items.filter((m) => m.id !== id);
+      writeGlobalChat(next);
+      res.json({ ok: true });
+    } catch {
+      res.status(400).json({ error: 'Gagal menghapus pesan.' });
     }
   });
 

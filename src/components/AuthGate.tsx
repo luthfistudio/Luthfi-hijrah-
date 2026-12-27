@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
+import { useAppConfig } from '../contexts/AppConfigContext';
 import { useAuth } from '../contexts/AuthContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { toQuranicSukun } from '../lib/arabicFormat';
@@ -31,6 +32,7 @@ export const AuthGate: React.FC = () => {
     registerWithWhatsAppPassword,
     setWhatsAppSession,
   } = useAuth();
+  const { config } = useAppConfig();
   const isNative = isNativeMobileApp();
   const useFirebaseDirect = shouldUseFirebaseDirectAuth();
   const { isInstalled, resetDownloadAvailability } = usePWAInstall();
@@ -224,7 +226,7 @@ export const AuthGate: React.FC = () => {
               {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ')}
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-wide text-amber-100 leading-tight">
-              Luthfi Hijrah
+              {config.appName}
             </h1>
             <p className="text-sm sm:text-base text-emerald-100/85 leading-relaxed max-w-md">
               Sahabat ibadah harian yang tenang dan lengkap. Masuk atau daftar secara online sekali

@@ -68,6 +68,10 @@ interface WidgetBridgePlugin {
     cityName: string;
   }): Promise<{ started: boolean; error?: string }>;
   stopNativeAdzan(): Promise<{ stopped: boolean }>;
+  syncReminders(options: {
+    remindersJson: string;
+  }): Promise<{ synced: boolean; scheduled: number; error?: string }>;
+  stopNativeReminder(): Promise<{ stopped: boolean }>;
 }
 
 const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge');
@@ -221,5 +225,37 @@ export async function stopNativeAdzanPlayback(): Promise<void> {
     await WidgetBridge.stopNativeAdzan();
   } catch {
     // older APK without native adzan service: safely ignore
+  }
+}
+
+export interface NativeReminderItem {
+  atMs: number;
+  title: string;
+  body: string;
+  reaction: string;
+}
+
+export async function syncRemindersToNative(reminders: NativeReminderItem[]): Promise<boolean> {
+  if (!isNativeAndroidApp()) {
+    return false;
+  }
+  try {
+    const res = await WidgetBridge.syncReminders({
+      remindersJson: JSON.stringify(reminders),
+    });
+    return Boolean(res?.synced);
+  } catch {
+    return false;
+  }
+}
+
+export async function stopNativeReminderPlayback(): Promise<void> {
+  if (!isNativeAndroidApp()) {
+    return;
+  }
+  try {
+    await WidgetBridge.stopNativeReminder();
+  } catch {
+    // older APK without native reminder service: safely ignore
   }
 }

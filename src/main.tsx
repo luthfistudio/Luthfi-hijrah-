@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
+import { AppConfigProvider } from './contexts/AppConfigContext';
 import './index.css';
 
 function isNativeApp(): boolean {
@@ -61,7 +62,9 @@ if (rootEl) {
       <StrictMode>
         <ErrorBoundary>
           <AuthProvider>
-            <App />
+            <AppConfigProvider>
+              <App />
+            </AppConfigProvider>
           </AuthProvider>
         </ErrorBoundary>
       </StrictMode>,
