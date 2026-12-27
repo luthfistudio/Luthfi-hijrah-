@@ -22,6 +22,7 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Database,
   Download,
   ExternalLink,
   HeartHandshake,
@@ -67,8 +68,9 @@ import {
 } from '../lib/audioEngine';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { setCustomNoticeAudioText } from '../lib/notifications';
+import { OwnerDatabasePanel } from './OwnerDatabasePanel';
 
-export type OwnerTab = 'tampilan' | 'donasi' | 'pengguna' | 'notifikasi';
+export type OwnerTab = 'tampilan' | 'donasi' | 'pengguna' | 'notifikasi' | 'database';
 
 interface OwnerPanelProps {
   initialTab?: OwnerTab;
@@ -941,6 +943,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                   : 'Notice HP',
               icon: Bell,
             },
+            { id: 'database', label: 'Database', icon: Database },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -2231,6 +2234,9 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* TAB 5: FIRESTORE DATABASE MANAGER */}
+      {activeTab === 'database' && <OwnerDatabasePanel />}
 
       {/* Proof Lightbox Modal */}
       {previewProof && (
