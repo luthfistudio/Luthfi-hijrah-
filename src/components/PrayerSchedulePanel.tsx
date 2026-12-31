@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import heroMosqueEmeraldImg from '../assets/images/hero_mosque_emerald_1797430664377.jpg';
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes } from 'adhan';
 import {
   AlertTriangle,
@@ -400,7 +401,7 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
       {/* 2. Jadwal Sholat & Adzan Harian */}
       <div className="relative overflow-hidden rounded-3xl border border-emerald-900/15 bg-[#033A2C] text-white shadow-sm">
         <img
-          src="/src/assets/images/hero_mosque_emerald_1797430664377.jpg"
+          src={heroMosqueEmeraldImg}
           alt="Arsitektur masjid islami bernuansa emerald dan emas"
           referrerPolicy="no-referrer"
           className="absolute inset-0 h-full w-full object-cover opacity-35"

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import kaabaSacredArtImg from '../assets/images/kaaba_sacred_art_1797430665477.jpg';
 import { Coordinates, Qibla } from 'adhan';
 import { Compass, LocateFixed, Navigation } from 'lucide-react';
 import type { CityOption } from '../data/cities';
@@ -372,7 +373,7 @@ export const QiblaCompassPanel: React.FC<QiblaCompassPanelProps> = ({
       <div className="lg:col-span-5 space-y-5">
         <div className="overflow-hidden rounded-3xl border border-emerald-900/10 bg-white">
           <img
-            src="/src/assets/images/kaaba_sacred_art_1797430665477.jpg"
+            src={kaabaSacredArtImg}
             alt="Geometri islami halaman Masjidil Haram dan Ka'bah"
             referrerPolicy="no-referrer"
             className="h-48 w-full object-cover"

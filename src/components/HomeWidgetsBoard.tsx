@@ -26,6 +26,7 @@ import {
   Square,
   Type,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { CityOption } from '../data/cities';
@@ -249,13 +250,15 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   murottalQariRef.current = murottalQariId;
 
   // Widget 6: Pegon & Huruf Gundul state
-  const [pegonWidgetTab, setPegonWidgetTab] = useState<'latihan' | 'konverter'>('latihan');
+  const [pegonWidgetTab, setPegonWidgetTab] = useState<'konverter' | 'latihan'>('konverter');
   const [pegonDrillIdx, setPegonDrillIdx] = useState<number>(0);
   const [pegonPeekHarakat, setPegonPeekHarakat] = useState<boolean>(false);
   const [pegonShowAnswer, setPegonShowAnswer] = useState<boolean>(false);
-  const [pegonInput, setPegonInput] = useState<string>('ngaji bareng guru');
+  const [pegonInput, setPegonInput] = useState<string>('');
   const [pegonConverterMode, setPegonConverterMode] = useState<PegonConverterMode>('gundul-murni');
   const [pegonCopied, setPegonCopied] = useState<boolean>(false);
+  const widgetReaderOpenRef = useRef<boolean>(false);
+  widgetReaderOpenRef.current = widgetReaderOpen;
 
   const hasAbsoluteRef = useRef<boolean>(false);
   const smoothedHeadingRef = useRef<number | null>(null);
@@ -371,15 +374,27 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
       setMurottalPaused(false);
       setMurottalError('');
 
-      if (typeof ayahTarget === 'number') {
+      const scrollToTarget = () => {
+        if (widgetReaderOpenRef.current) {
+          const readerEl = document.getElementById(`widget-ayah-${ayahTarget}`);
+          if (readerEl) {
+            readerEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        }
+        const container = widgetInlineScrollRef.current;
         const inlineEl = document.getElementById(`inline-widget-ayah-${surahNum}-${ayahTarget}`);
-        const readerEl = document.getElementById(`widget-ayah-${ayahTarget}`);
-        if (readerEl) {
-          readerEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (container && inlineEl) {
+          const containerRect = container.getBoundingClientRect();
+          const elRect = inlineEl.getBoundingClientRect();
+          const targetTop =
+            container.scrollTop + (elRect.top - containerRect.top) - container.clientHeight / 2 + elRect.height / 2;
+          container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
         } else if (inlineEl) {
           inlineEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
-      }
+      };
+      requestAnimationFrame(scrollToTarget);
 
       acquirePlaybackWakeLock();
       const label =
@@ -1453,13 +1468,14 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 >
                   {activeWidgetSurah.number !== 1 && activeWidgetSurah.number !== 9 && (
                     <p
+                      id={`inline-widget-ayah-${activeWidgetSurah.number}-basmallah`}
                       dir="rtl"
                       lang="ar"
-                      className={`text-center font-arabic text-2xl leading-[2.4] border-b border-amber-400/20 pb-2 rounded-lg transition-colors ${
+                      className={`text-center font-arabic text-2xl leading-[2.4] pb-2 rounded-xl transition-all duration-300 ${
                         murottalActiveSurah === activeWidgetSurah.number &&
                         murottalPlayingAyah === 'basmallah'
-                          ? 'bg-amber-400/15 text-amber-200 ring-1 ring-amber-400/45'
-                          : 'text-amber-200'
+                          ? 'border-2 border-amber-400 bg-amber-400/20 px-3 py-1.5 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.32)]'
+                          : 'border-b border-amber-400/20 text-amber-200'
                       }`}
                     >
                       {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
@@ -1490,18 +1506,27 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                           <div
                             key={ayah.nomorAyat}
                             id={`inline-widget-ayah-${activeWidgetSurah.number}-${ayah.nomorAyat}`}
-                            className={`py-3 space-y-2 transition-colors ${
+                            className={`py-3 space-y-2 transition-all duration-300 ${
                               isPlayingThis
-                                ? 'rounded-lg bg-amber-400/15 px-2.5 -mx-1 ring-1 ring-amber-400/45'
+                                ? 'rounded-xl border-2 border-amber-400 bg-amber-400/15 px-3 -mx-1 shadow-[0_0_20px_rgba(251,191,36,0.22)]'
                                 : isMarked
                                   ? 'rounded-lg bg-emerald-900/55 px-2.5 -mx-1'
                                   : ''
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-mono text-[11px] font-semibold text-amber-300">
+                              <span
+                                className={`inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold ${
+                                  isPlayingThis
+                                    ? 'rounded-full bg-amber-400 px-2.5 py-0.5 text-emerald-950'
+                                    : 'text-amber-300'
+                                }`}
+                              >
+                                {isPlayingThis && !murottalPaused && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-950 animate-pulse" />
+                                )}
                                 Ayat {ayah.nomorAyat}
-                                {isPlayingThis && !murottalPaused ? ' · Memutar' : ''}
+                                {isPlayingThis ? (murottalPaused ? ' · Dijeda' : ' · Sedang dibaca') : ''}
                               </span>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button
@@ -1571,10 +1596,20 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                             <p
                               dir="rtl"
                               lang="ar"
-                              className="font-arabic text-xl sm:text-2xl text-amber-50 text-right leading-[2.45]"
+                              className={`font-arabic text-xl sm:text-2xl text-right leading-[2.45] transition-all duration-300 ${
+                                isPlayingThis
+                                  ? 'rounded-xl border border-amber-300/75 bg-amber-400/20 px-3 py-1.5 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
+                                  : 'text-amber-50'
+                              }`}
                             >
                               {toQuranicSukun(ayah.teksArab)}{' '}
-                              <span className="mx-1 inline-flex h-6 min-w-[1.6rem] items-center justify-center rounded-full border border-amber-400/50 bg-emerald-950 px-1 align-middle font-arabic text-xs font-bold leading-none text-amber-200">
+                              <span
+                                className={`mx-1 inline-flex h-6 min-w-[1.6rem] items-center justify-center rounded-full border px-1 align-middle font-arabic text-xs font-bold leading-none ${
+                                  isPlayingThis
+                                    ? 'border-amber-200 bg-amber-400 text-emerald-950'
+                                    : 'border-amber-400/50 bg-emerald-950 text-amber-200'
+                                }`}
+                              >
                                 ﴿{toArabicDigits(ayah.nomorAyat)}﴾
                               </span>
                             </p>
@@ -1673,8 +1708,8 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   <div className="inline-flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1">
                     {(
                       [
-                        { id: 'latihan', label: 'Latihan Gundul' },
                         { id: 'konverter', label: 'Konverter Latin' },
+                        { id: 'latihan', label: 'Latihan Gundul' },
                       ] as const
                     ).map((tab) => (
                       <button
@@ -1808,13 +1843,25 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 ) : (
                   <div className="space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <input
-                        type="text"
-                        value={pegonInput}
-                        onChange={(e) => setPegonInput(e.target.value)}
-                        placeholder="Ketik kalimat Latin, mis: ngaji bareng guru"
-                        className="flex-1 min-h-[42px] rounded-xl border border-emerald-900/20 bg-white px-3.5 py-2 text-sm text-emerald-950 focus:border-[#044E3B] focus:outline-none"
-                      />
+                      <div className="relative flex-1">
+                        <input
+                          type="text"
+                          value={pegonInput}
+                          onChange={(e) => setPegonInput(e.target.value)}
+                          placeholder="Ketik kalimat Latin sendiri, mis: aku cinta ngaji"
+                          className="w-full min-h-[42px] rounded-xl border border-emerald-900/20 bg-white pl-3.5 pr-9 py-2 text-sm text-emerald-950 focus:border-[#044E3B] focus:outline-none"
+                        />
+                        {pegonInput && (
+                          <button
+                            type="button"
+                            onClick={() => setPegonInput('')}
+                            aria-label="Hapus teks input"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-emerald-900/60 hover:bg-emerald-950/10 hover:text-emerald-950 cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                       <div className="inline-flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1 shrink-0">
                         {(
                           [
@@ -1840,6 +1887,9 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-emerald-900/65 mr-0.5">
+                        Contoh cepat:
+                      </span>
                       {PEGON_WIDGET_SAMPLES.map((sample) => (
                         <button
                           key={sample}
@@ -1853,13 +1903,19 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-500/25 bg-[#FBF6EA] px-4 py-3.5">
-                      <p
-                        dir="rtl"
-                        lang="ar"
-                        className="flex-1 text-right font-arabic text-3xl sm:text-4xl font-bold leading-[2.1] text-emerald-950 break-words"
-                      >
-                        {convertedPegon || 'اكتب كلمة لاتينية...'}
-                      </p>
+                      {convertedPegon ? (
+                        <p
+                          dir="rtl"
+                          lang="ar"
+                          className="flex-1 text-right font-arabic text-3xl sm:text-4xl font-bold leading-[2.1] text-emerald-950 break-words"
+                        >
+                          {convertedPegon}
+                        </p>
+                      ) : (
+                        <p className="flex-1 text-sm text-emerald-900/70">
+                          Hasil Pegon Gundul akan muncul otomatis di sini saat kamu mengetik...
+                        </p>
+                      )}
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -2071,7 +2127,16 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
               </div>
 
               {activeReaderSurah.number !== 1 && activeReaderSurah.number !== 9 && (
-                <p className="text-center font-arabic text-2xl sm:text-3xl text-emerald-950 leading-[2.6]" lang="ar">
+                <p
+                  id="widget-ayah-basmallah"
+                  className={`mx-auto w-fit px-4 py-1.5 text-center font-arabic text-2xl sm:text-3xl text-emerald-950 leading-[2.6] rounded-xl transition-all duration-300 ${
+                    murottalActiveSurah === activeReaderSurah.number &&
+                    murottalPlayingAyah === 'basmallah'
+                      ? 'ayah-active-highlight border-2 border-amber-500'
+                      : ''
+                  }`}
+                  lang="ar"
+                >
                   {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
                 </p>
               )}
@@ -2101,18 +2166,27 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                       <article
                         key={ayah.nomorAyat}
                         id={`widget-ayah-${ayah.nomorAyat}`}
-                        className={`py-5 ${
+                        className={`py-5 transition-all duration-300 ${
                           isPlayingThis
-                            ? 'bg-amber-100/85 -mx-2 px-3 rounded-xl ring-1 ring-amber-500/45'
+                            ? 'ayah-active-highlight border-2 border-amber-500 -mx-2 px-3.5 rounded-xl'
                             : isMarked
                               ? 'bg-amber-50/70 -mx-2 px-3 rounded-xl'
                               : ''
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                          <span className="font-mono text-xs font-bold text-emerald-900">
+                          <span
+                            className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold ${
+                              isPlayingThis
+                                ? 'rounded-full bg-amber-400 px-2.5 py-0.5 text-emerald-950'
+                                : 'text-emerald-900'
+                            }`}
+                          >
+                            {isPlayingThis && !murottalPaused && (
+                              <span className="h-2 w-2 rounded-full bg-emerald-950 animate-pulse" />
+                            )}
                             Ayat {ayah.nomorAyat}
-                            {isPlayingThis && !murottalPaused ? ' · Memutar' : ''}
+                            {isPlayingThis ? (murottalPaused ? ' · Dijeda' : ' · Sedang dibaca') : ''}
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -2186,10 +2260,18 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                         <p
                           dir="rtl"
                           lang="ar"
-                          className={`font-arabic text-right text-emerald-950 ${readerArabicClass}`}
+                          className={`font-arabic text-right text-emerald-950 transition-all duration-300 ${readerArabicClass} ${
+                            isPlayingThis ? 'rounded-xl px-2 py-1' : ''
+                          }`}
                         >
                           {toQuranicSukun(ayah.teksArab)}{' '}
-                          <span className="mx-1 inline-flex h-7 min-w-[1.8rem] items-center justify-center rounded-full border border-amber-700/50 bg-amber-100/70 px-1.5 align-middle font-arabic text-sm font-bold leading-none text-emerald-950">
+                          <span
+                            className={`mx-1 inline-flex h-7 min-w-[1.8rem] items-center justify-center rounded-full border px-1.5 align-middle font-arabic text-sm font-bold leading-none ${
+                              isPlayingThis
+                                ? 'border-amber-500 bg-amber-400 text-emerald-950'
+                                : 'border-amber-700/50 bg-amber-100/70 text-emerald-950'
+                            }`}
+                          >
                             ﴿{toArabicDigits(ayah.nomorAyat)}﴾
                           </span>
                         </p>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import quranRehalGoldImg from '../assets/images/quran_rehal_gold_1797430664790.jpg';
 import {
   ArrowLeft,
   Bookmark,
@@ -1918,7 +1919,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
 
         <div className="lg:col-span-4 overflow-hidden rounded-3xl border border-emerald-900/10 bg-white">
           <img
-            src="/src/assets/images/quran_rehal_gold_1797430664790.jpg"
+            src={quranRehalGoldImg}
             alt="Mushaf Al-Quran di atas rehal kayu"
             referrerPolicy="no-referrer"
             className="h-full min-h-[190px] w-full object-cover"

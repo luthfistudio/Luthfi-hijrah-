@@ -160,16 +160,19 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
 
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.notif_logo_ayo_hijrah));
+            BitmapFactory.decodeResource(
+                ctx.getResources(),
+                ReminderPlaybackService.resolveReactionDrawable(ctx, reaction)));
       } catch (Exception ignored) {
         try {
           builder.setLargeIcon(
-              BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
+              BitmapFactory.decodeResource(ctx.getResources(), R.drawable.reaction_salam));
         } catch (Exception ignored2) {
         }
       }
 
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        builder.setColor(0xFF073622);
         builder.setVisibility(Notification.VISIBILITY_PUBLIC);
       }
 
@@ -236,13 +239,19 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
         builder.setVibrate(new long[]{0, 220, 120, 220});
       }
 
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        builder.setColor(0xFF073622);
+      }
+
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.notif_logo_ayo_hijrah));
+            BitmapFactory.decodeResource(
+                ctx.getResources(),
+                ReminderPlaybackService.resolveReactionDrawable(ctx, reaction)));
       } catch (Exception ignored) {
         try {
           builder.setLargeIcon(
-              BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
+              BitmapFactory.decodeResource(ctx.getResources(), R.drawable.reaction_salam));
         } catch (Exception ignored2) {
         }
       }

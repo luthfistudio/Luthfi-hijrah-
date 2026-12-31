@@ -162,6 +162,7 @@ public class ReminderPlaybackService extends Service {
 
     builder
         .setSmallIcon(R.drawable.ic_stat_adzan)
+        .setSubText("Ayo Hijrah")
         .setContentTitle(title)
         .setContentText(body)
         .setStyle(new Notification.BigTextStyle().bigText(body))
@@ -169,13 +170,17 @@ public class ReminderPlaybackService extends Service {
         .setOnlyAlertOnce(true)
         .setOngoing(true);
 
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+      builder.setColor(0xFF073622);
+    }
+
     try {
       builder.setLargeIcon(
-          BitmapFactory.decodeResource(getResources(), R.drawable.notif_logo_ayo_hijrah));
+          BitmapFactory.decodeResource(getResources(), resolveReactionDrawable(this, reaction)));
     } catch (Exception ignored) {
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_round));
+            BitmapFactory.decodeResource(getResources(), R.drawable.reaction_salam));
       } catch (Exception ignored2) {
       }
     }

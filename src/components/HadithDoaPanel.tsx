@@ -72,6 +72,22 @@ interface HadithDoaPanelProps {
 
 const HADITH_BOOKS_CACHE_NAME = 'hadith-9-books-cache';
 
+async function decodeHadithBookResponse(resp: Response): Promise<CompactBookHadith[]> {
+  const buf = await resp.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (isGzip) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('Browser ini belum mendukung dekompresi data kitab hadits.');
+    }
+    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const text = await new Response(stream).text();
+    return JSON.parse(text) as CompactBookHadith[];
+  }
+  const text = new TextDecoder('utf-8').decode(bytes);
+  return JSON.parse(text) as CompactBookHadith[];
+}
+
 const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
   {
     slug: 'bukhari',
@@ -81,8 +97,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam al-Bukhari (w. 256 H)',
     arabicName: 'صحيح البخاري',
     count: 6638,
-    bytes: 13191000,
-    file: '/data/hadith/bukhari.json',
+    bytes: 2882567,
+    file: '/data/hadith/bukhari.json.gz',
   },
   {
     slug: 'muslim',
@@ -92,8 +108,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam Muslim (w. 261 H)',
     arabicName: 'صحيح مسلم',
     count: 4930,
-    bytes: 11890000,
-    file: '/data/hadith/muslim.json',
+    bytes: 2321598,
+    file: '/data/hadith/muslim.json.gz',
   },
   {
     slug: 'abu-daud',
@@ -103,8 +119,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam Abu Dawud',
     arabicName: 'سنن أبي داود',
     count: 4419,
-    bytes: 8460000,
-    file: '/data/hadith/abu-daud.json',
+    bytes: 1791111,
+    file: '/data/hadith/abu-daud.json.gz',
   },
   {
     slug: 'tirmidzi',
@@ -114,8 +130,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam at-Tirmidzi',
     arabicName: 'سنن الترمذي',
     count: 3625,
-    bytes: 8640000,
-    file: '/data/hadith/tirmidzi.json',
+    bytes: 1721290,
+    file: '/data/hadith/tirmidzi.json.gz',
   },
   {
     slug: 'nasai',
@@ -125,8 +141,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: "Imam an-Nasa'i",
     arabicName: 'سنن النسائي',
     count: 5364,
-    bytes: 8470000,
-    file: '/data/hadith/nasai.json',
+    bytes: 1524429,
+    file: '/data/hadith/nasai.json.gz',
   },
   {
     slug: 'ibnu-majah',
@@ -136,8 +152,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam Ibnu Majah',
     arabicName: 'سنن ابن ماجه',
     count: 4285,
-    bytes: 6330000,
-    file: '/data/hadith/ibnu-majah.json',
+    bytes: 1268310,
+    file: '/data/hadith/ibnu-majah.json.gz',
   },
   {
     slug: 'malik',
@@ -147,8 +163,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam Malik bin Anas',
     arabicName: 'موطأ مالك',
     count: 1587,
-    bytes: 2076000,
-    file: '/data/hadith/malik.json',
+    bytes: 435739,
+    file: '/data/hadith/malik.json.gz',
   },
   {
     slug: 'ahmad',
@@ -158,8 +174,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam Ahmad bin Hanbal',
     arabicName: 'مسند أحمد',
     count: 4305,
-    bytes: 8200000,
-    file: '/data/hadith/ahmad.json',
+    bytes: 1717445,
+    file: '/data/hadith/ahmad.json.gz',
   },
   {
     slug: 'darimi',
@@ -169,8 +185,8 @@ const KUTUBUT_TISAH_BOOKS: HadithBookMeta[] = [
     author: 'Imam ad-Darimi',
     arabicName: 'سنن الدارمي',
     count: 2949,
-    bytes: 3940000,
-    file: '/data/hadith/darimi.json',
+    bytes: 831789,
+    file: '/data/hadith/darimi.json.gz',
   },
 ];
 
@@ -302,7 +318,7 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
         }
       }
 
-      const raw = (await resp.json()) as CompactBookHadith[];
+      const raw = await decodeHadithBookResponse(resp);
       const mapped: HadithEntry[] = raw.map((item) => ({
         id: `${book.idPrefix}-${item.n}`,
         book: book.name,

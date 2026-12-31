@@ -368,7 +368,7 @@ public class QuranAudioWidgetService extends Service {
 
     builder
         .setSmallIcon(R.drawable.ic_stat_adzan)
-        .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.drawable.notif_logo_ayo_hijrah))
+        .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.drawable.reaction_quran))
         .setContentTitle("QS. " + (surahName != null ? surahName : "Al-Fatihah"))
         .setContentText((paused ? "Dijeda · " : "Memutar · ") + statusLine)
         .setSubText("Ayo Hijrah")

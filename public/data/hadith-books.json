@@ -7,8 +7,8 @@
     "author": "Imam al-Bukhari (w. 256 H)",
     "arabicName": "صحيح البخاري",
     "count": 6638,
-    "bytes": 13196145,
-    "file": "/data/hadith/bukhari.json"
+    "bytes": 2882567,
+    "file": "/data/hadith/bukhari.json.gz"
   },
   {
     "slug": "muslim",
@@ -18,8 +18,8 @@
     "author": "Imam Muslim (w. 261 H)",
     "arabicName": "صحيح مسلم",
     "count": 4930,
-    "bytes": 11886518,
-    "file": "/data/hadith/muslim.json"
+    "bytes": 2321598,
+    "file": "/data/hadith/muslim.json.gz"
   },
   {
     "slug": "abu-daud",
@@ -29,8 +29,8 @@
     "author": "Imam Abu Dawud",
     "arabicName": "سنن أبي داود",
     "count": 4419,
-    "bytes": 8467138,
-    "file": "/data/hadith/abu-daud.json"
+    "bytes": 1791111,
+    "file": "/data/hadith/abu-daud.json.gz"
   },
   {
     "slug": "tirmidzi",
@@ -40,8 +40,8 @@
     "author": "Imam at-Tirmidzi",
     "arabicName": "سنن الترمذي",
     "count": 3625,
-    "bytes": 8642984,
-    "file": "/data/hadith/tirmidzi.json"
+    "bytes": 1721290,
+    "file": "/data/hadith/tirmidzi.json.gz"
   },
   {
     "slug": "nasai",
@@ -51,8 +51,8 @@
     "author": "Imam an-Nasa'i",
     "arabicName": "سنن النسائي",
     "count": 5364,
-    "bytes": 8473669,
-    "file": "/data/hadith/nasai.json"
+    "bytes": 1524429,
+    "file": "/data/hadith/nasai.json.gz"
   },
   {
     "slug": "ibnu-majah",
@@ -62,8 +62,8 @@
     "author": "Imam Ibnu Majah",
     "arabicName": "سنن ابن ماجه",
     "count": 4285,
-    "bytes": 6337588,
-    "file": "/data/hadith/ibnu-majah.json"
+    "bytes": 1268310,
+    "file": "/data/hadith/ibnu-majah.json.gz"
   },
   {
     "slug": "malik",
@@ -73,8 +73,8 @@
     "author": "Imam Malik bin Anas",
     "arabicName": "موطأ مالك",
     "count": 1587,
-    "bytes": 2071743,
-    "file": "/data/hadith/malik.json"
+    "bytes": 435739,
+    "file": "/data/hadith/malik.json.gz"
   },
   {
     "slug": "ahmad",
@@ -84,8 +84,8 @@
     "author": "Imam Ahmad bin Hanbal",
     "arabicName": "مسند أحمد",
     "count": 4305,
-    "bytes": 8197350,
-    "file": "/data/hadith/ahmad.json"
+    "bytes": 1717445,
+    "file": "/data/hadith/ahmad.json.gz"
   },
   {
     "slug": "darimi",
@@ -95,7 +95,7 @@
     "author": "Imam ad-Darimi",
     "arabicName": "سنن الدارمي",
     "count": 2949,
-    "bytes": 3945393,
-    "file": "/data/hadith/darimi.json"
+    "bytes": 831789,
+    "file": "/data/hadith/darimi.json.gz"
   }
 ]

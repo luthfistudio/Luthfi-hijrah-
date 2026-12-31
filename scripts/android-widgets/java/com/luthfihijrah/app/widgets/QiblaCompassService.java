@@ -227,6 +227,7 @@ public class QiblaCompassService extends Service implements SensorEventListener 
 
       builder
           .setSmallIcon(R.drawable.ic_stat_adzan)
+          .setSubText("Ayo Hijrah")
           .setContentTitle("Kompas Kiblat Live · Ayo Hijrah")
           .setContentText("Widget kompas bergerak mengikuti arah ponsel (jeda otomatis saat layar mati).")
           .setContentIntent(openPi)
@@ -234,13 +235,17 @@ public class QiblaCompassService extends Service implements SensorEventListener 
           .setOnlyAlertOnce(true)
           .addAction(0, "Matikan", stopPi);
 
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        builder.setColor(0xFF073622);
+      }
+
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(getResources(), R.drawable.notif_logo_ayo_hijrah));
+            BitmapFactory.decodeResource(getResources(), R.drawable.reaction_thinking));
       } catch (Exception ignored) {
         try {
           builder.setLargeIcon(
-              BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_round));
+              BitmapFactory.decodeResource(getResources(), R.drawable.reaction_salam));
         } catch (Exception ignored2) {
         }
       }
