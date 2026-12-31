@@ -88,7 +88,7 @@ export const AuthGate: React.FC = () => {
       if (usernameMode === 'register') {
         await registerWithUsername(normalized, displayName, password);
       } else if (!useFirebaseDirect && normalized === 'touwengs' && ownerNeedsClaim) {
-        await claimOwnerUsername(password, displayName || 'Owner Luthfi Hijrah');
+        await claimOwnerUsername(password, displayName || 'Owner Ayo Hijrah');
       } else {
         await loginWithUsername(normalized, password);
       }

@@ -299,7 +299,7 @@ export async function playStoryNarration(
   acquirePlaybackWakeLock();
   updateMediaSession({
     title: segments[Math.max(0, startIndex)]?.text.slice(0, 60) || 'Narasi Audio',
-    artist: 'Luthfi Hijrah',
+    artist: 'Ayo Hijrah',
     album: 'Audio Kisah & Hadits',
     isPlaying: true,
     onPause: () => {

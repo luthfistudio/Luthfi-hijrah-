@@ -42,11 +42,12 @@ export function updateMediaSession(opts: MediaSessionOptions): void {
     if (typeof MediaMetadata !== 'undefined') {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: opts.title,
-        artist: opts.artist || 'Luthfi Hijrah',
+        artist: opts.artist || 'Ayo Hijrah',
         album: opts.album || 'Audio Ibadah',
         artwork: [
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/ayo-hijrah-logo.png', sizes: '512x512', type: 'image/png' },
         ],
       });
     }

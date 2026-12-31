@@ -36,7 +36,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Luthfi Hijrah · Al-Qur'an"
+                android:text="Ayo Hijrah · Al-Qur'an"
                 android:textColor="#FCD34D"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -90,7 +90,7 @@
             android:background="@drawable/widget_slot_emerald"
             android:gravity="center"
             android:padding="12dp"
-            android:text="Ketuk Baca Full untuk membuka seluruh ayat di aplikasi Luthfi Hijrah."
+            android:text="Ketuk Baca Full untuk membuka seluruh ayat di aplikasi Ayo Hijrah."
             android:textColor="#D1FAE5"
             android:textSize="12sp"
             android:visibility="gone" />
@@ -127,7 +127,7 @@
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:text="Luthfi Hijrah · Surah 1/114"
+            android:text="Ayo Hijrah · Surah 1/114"
             android:textColor="#A7F3D0"
             android:textSize="10sp" />
 

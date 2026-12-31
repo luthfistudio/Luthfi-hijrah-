@@ -169,7 +169,7 @@ export const QiblaCompassPanel: React.FC<QiblaCompassPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-amber-300">
-              Kompas Arah Kiblat · Luthfi Hijrah
+              Kompas Arah Kiblat · Ayo Hijrah
             </p>
             <h2 className="font-display text-3xl font-bold text-white">
               Menuju Ka&apos;bah Al-Musyarrafah

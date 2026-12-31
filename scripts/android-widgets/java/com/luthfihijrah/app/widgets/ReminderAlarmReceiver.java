@@ -19,8 +19,8 @@ import com.luthfihijrah.app.R;
 public class ReminderAlarmReceiver extends BroadcastReceiver {
   public static final String ACTION_TRIGGER_REMINDER = "com.luthfihijrah.app.ACTION_TRIGGER_REMINDER";
   public static final String ACTION_STOP_REMINDER = "com.luthfihijrah.app.ACTION_STOP_REMINDER";
-  public static final String FALLBACK_CHANNEL_ID = "luthfi-ibadah-reminder-v5";
-  public static final String COPY_CHANNEL_ID = "luthfi-reminder-copy-v1";
+  public static final String FALLBACK_CHANNEL_ID = "ayo-hijrah-ibadah-reminder-v6";
+  public static final String COPY_CHANNEL_ID = "ayo-hijrah-reminder-copy-v2";
 
   @Override
   public void onReceive(Context context, Intent intent) {
@@ -72,6 +72,12 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
     body = ReminderPlaybackService.ensureBrandSuffix(body);
     if (reaction == null || reaction.trim().isEmpty()) reaction = "salam";
 
+    // Reschedule remaining queued reminders right away so future days stay reliable
+    try {
+      ReminderAlarmScheduler.scheduleAll(context);
+    } catch (Exception ignored) {
+    }
+
     Intent serviceIntent = new Intent(context, ReminderPlaybackService.class);
     serviceIntent.setAction(ReminderPlaybackService.ACTION_START);
     serviceIntent.putExtra(ReminderPlaybackService.EXTRA_TITLE, title);
@@ -114,15 +120,18 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         NotificationChannel ch = new NotificationChannel(
             FALLBACK_CHANNEL_ID,
-            "Pengingat Ibadah, Hadits & Doa",
+            "Pengingat Ibadah, Hadits & Doa — Ayo Hijrah",
             NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("Notifikasi dan suara pengingat ibadah dari Aplikasi Luthfi Hijrah.");
+        ch.setDescription("Notifikasi dan suara pengingat ibadah dari Aplikasi Ayo Hijrah.");
         AudioAttributes attrs = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build();
         ch.setSound(soundUri, attrs);
         ch.enableVibration(true);
+        ch.setVibrationPattern(new long[]{0, 250, 150, 250});
+        ch.enableLights(true);
+        ch.setLightColor(0xFFF59E0B);
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
       }
@@ -141,10 +150,12 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
 
       builder
           .setSmallIcon(R.drawable.ic_stat_adzan)
+          .setSubText("Ayo Hijrah")
           .setContentTitle(title)
           .setContentText(body)
           .setStyle(new Notification.BigTextStyle().bigText(body))
           .setContentIntent(pi)
+          .setShowWhen(true)
           .setAutoCancel(true);
 
       int iconRes = ReminderPlaybackService.resolveReactionDrawable(ctx, reaction);
@@ -155,8 +166,14 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
         }
       }
 
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        builder.setVisibility(Notification.VISIBILITY_PUBLIC);
+      }
+
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         builder.setSound(soundUri);
+        builder.setPriority(Notification.PRIORITY_HIGH);
+      } else {
         builder.setPriority(Notification.PRIORITY_HIGH);
       }
 
@@ -175,11 +192,14 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
         if (nm.getNotificationChannel(COPY_CHANNEL_ID) == null) {
           NotificationChannel ch = new NotificationChannel(
               COPY_CHANNEL_ID,
-              "Riwayat Pengingat Ibadah",
+              "Kartu Pengingat Ibadah — Ayo Hijrah",
               NotificationManager.IMPORTANCE_HIGH);
-          ch.setDescription("Menampilkan kartu pengingat ibadah saat audio pengingat dibacakan.");
+          ch.setDescription("Menampilkan kartu pengingat ibadah di layar atas saat audio pengingat dibacakan.");
           ch.setSound(null, null);
           ch.enableVibration(true);
+          ch.setVibrationPattern(new long[]{0, 220, 120, 220});
+          ch.enableLights(true);
+          ch.setLightColor(0xFFF59E0B);
           ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
           nm.createNotificationChannel(ch);
         }
@@ -199,12 +219,19 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
 
       builder
           .setSmallIcon(R.drawable.ic_stat_adzan)
+          .setSubText("Ayo Hijrah")
           .setContentTitle(title)
           .setContentText(body)
           .setStyle(new Notification.BigTextStyle().bigText(body))
           .setContentIntent(pi)
-          .setOnlyAlertOnce(true)
+          .setShowWhen(true)
+          .setOnlyAlertOnce(false)
           .setAutoCancel(true);
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        builder.setVisibility(Notification.VISIBILITY_PUBLIC);
+        builder.setVibrate(new long[]{0, 220, 120, 220});
+      }
 
       int iconRes = ReminderPlaybackService.resolveReactionDrawable(ctx, reaction);
       if (iconRes != 0) {
@@ -214,6 +241,7 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
         }
       }
 
+      builder.setPriority(Notification.PRIORITY_HIGH);
       nm.notify(notifId, builder.build());
     } catch (Exception ignored) {
     }

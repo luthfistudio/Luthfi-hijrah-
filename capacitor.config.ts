@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.luthfihijrah.app',
-  appName: 'Luthfi Hijrah',
+  appName: 'Ayo Hijrah',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

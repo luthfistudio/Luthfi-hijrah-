@@ -5,7 +5,7 @@ import {
   sendImmediateNativeNotification,
 } from './nativeAdzanScheduler';
 
-export const NOTICE_BRAND_SUFFIX = 'dari Aplikasi Luthfi Hijrah';
+export const NOTICE_BRAND_SUFFIX = 'dari Aplikasi Ayo Hijrah';
 
 let customNoticeBrandSuffix = NOTICE_BRAND_SUFFIX;
 let customNoticeIntroPrefix = '';
@@ -284,7 +284,7 @@ export async function dispatchRandomHadithNotification(
   const sent = await dispatchIslamicNotification(
     title,
     body,
-    tag || `luthfi-hijrah-hadith-${slot.toLowerCase()}`,
+    tag || `ayo-hijrah-hadith-${slot.toLowerCase()}`,
     { reaction: slot === 'Pagi' ? 'grateful' : 'amazed' },
   );
   return { sent, title, body };
@@ -371,7 +371,7 @@ export async function dispatchIslamicNotification(
           body: finalBody,
           icon: iconUrl,
           badge: '/pwa-192x192.png',
-          tag: tag || 'luthfi-hijrah-reminder',
+          tag: tag || 'ayo-hijrah-reminder',
           renotify: true,
           vibrate: [200, 100, 200],
         } as NotificationOptions);
@@ -381,7 +381,7 @@ export async function dispatchIslamicNotification(
     new Notification(title, {
       body: finalBody,
       icon: iconUrl,
-      tag: tag || 'luthfi-hijrah-reminder',
+      tag: tag || 'ayo-hijrah-reminder',
     });
     return true;
   } catch {

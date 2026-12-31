@@ -273,6 +273,7 @@ export default function App() {
           enabled,
           withBeduk: bedukEnabled,
           trackUrl: activeTrack.url,
+          introText: config.adzanIntroText,
           alarms,
         });
 
@@ -509,13 +510,14 @@ export default function App() {
       void testNativeAdzanPlayback({
         withBeduk: bedukEnabled,
         trackUrl: activeTrack.url,
+        introText: config.adzanIntroText,
         cityName: selectedCity.name,
       }).then((started) => {
         if (!started) {
           void dispatchIslamicNotification(
             `Tes Waktu Sholat — ${selectedCity.name}`,
-            'Memutar beduk, suara pengantar, dan kumandang Adzan Luthfi Hijrah.',
-            'luthfi-hijrah-test-adzan',
+            'Memutar beduk, suara pengantar, dan kumandang Adzan Ayo Hijrah.',
+            'ayo-hijrah-test-adzan',
             { silent: true, channel: 'adzan' },
           );
           triggerAdzanWithHandlers(activeTrack.url, bedukEnabled);
@@ -525,8 +527,8 @@ export default function App() {
     }
     void dispatchIslamicNotification(
       `Tes Waktu Sholat — ${selectedCity.name}`,
-      'Memutar beduk, suara pengantar, dan kumandang Adzan Luthfi Hijrah.',
-      'luthfi-hijrah-test-adzan',
+      'Memutar beduk, suara pengantar, dan kumandang Adzan Ayo Hijrah.',
+      'ayo-hijrah-test-adzan',
       { silent: true, channel: 'adzan' },
     );
     triggerAdzanWithHandlers(activeTrack.url, bedukEnabled);
@@ -643,35 +645,35 @@ export default function App() {
         hhmm: reminders.quranSubuhTime,
         id: 'quran-subuh',
         title: "Tilawah Al-Qur'an Ba'da Subuh",
-        body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh, dari Aplikasi Luthfi Hijrah.",
+        body: "Mari luangkan waktu membaca Al-Qur'an setelah Subuh, dari Aplikasi Ayo Hijrah.",
       },
       {
         enabled: reminders.quranMaghrib,
         hhmm: reminders.quranMaghribTime,
         id: 'quran-maghrib',
         title: "Tilawah Al-Qur'an Ba'da Maghrib",
-        body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib, dari Aplikasi Luthfi Hijrah.",
+        body: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib, dari Aplikasi Ayo Hijrah.",
       },
       {
         enabled: reminders.mengajiHarian,
         hhmm: reminders.mengajiHarianTime,
         id: 'mengaji-harian',
         title: 'Mengaji Harian',
-        body: 'Waktunya berlatih huruf Hijaiyah, Iqra, dan hukum Tajwid, dari Aplikasi Luthfi Hijrah.',
+        body: 'Waktunya berlatih huruf Hijaiyah, Iqra, Tajwid, dan Pegon, dari Aplikasi Ayo Hijrah.',
       },
       {
         enabled: reminders.doaPagi,
         hhmm: reminders.doaPagiTime,
         id: 'doa-pagi',
         title: 'Dzikir & Doa Pagi',
-        body: 'Awali pagi Anda dengan dzikir dan doa perlindungan, dari Aplikasi Luthfi Hijrah.',
+        body: 'Awali pagi Anda dengan dzikir dan doa perlindungan, dari Aplikasi Ayo Hijrah.',
       },
       {
         enabled: reminders.doaSore,
         hhmm: reminders.doaSoreTime,
         id: 'doa-sore',
         title: 'Dzikir & Doa Sore',
-        body: 'Jangan lewatkan dzikir dan doa petang hari ini, dari Aplikasi Luthfi Hijrah.',
+        body: 'Jangan lewatkan dzikir dan doa petang hari ini, dari Aplikasi Ayo Hijrah.',
       },
     ];
 

@@ -10,8 +10,9 @@ import { speakArabicLesson } from '../lib/audioEngine';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { AudioActionButtons } from './AudioActionButtons';
 import { MascotSticker } from './MascotSticker';
+import { PegonLearningSection } from './PegonLearningSection';
 
-type MengajiTab = 'iqra' | 'hijaiyah' | 'tajwid';
+type MengajiTab = 'iqra' | 'hijaiyah' | 'tajwid' | 'pegon';
 type HarakatMode = 'asli' | 'fathah' | 'kasrah' | 'dhammah' | 'fathatain' | 'kasratain' | 'dhammatain';
 
 const IQRA_DONE_KEY = 'luthfi_hijrah_iqra_done';
@@ -94,22 +95,23 @@ export const MengajiPanel: React.FC = () => {
               Belajar Mengaji · Progres {completedCount}/{totalChapters} Bab Iqra
             </p>
             <h2 className="mt-1 font-display text-3xl font-bold text-emerald-950">
-              Iqro Jilid 1–6, Hijaiyah &amp; Tajwid
+              Iqro Jilid 1–6, Hijaiyah, Tajwid &amp; Pegon
             </h2>
             <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
-              Kurikulum mengaji lengkap dari pengenalan huruf tunggal hingga lancar membaca ayat
-              Al-Qur&apos;an bertajwid, dilengkapi jarak baris lapang dan suara pelafalan.
+              Kurikulum mengaji lengkap dari pengenalan huruf tunggal, tajwid, hingga belajar
+              membaca Arab Pegon, dilengkapi jarak baris lapang dan suara pelafalan.
             </p>
           </div>
         </div>
 
         {/* Sub-navigation Tabs */}
-        <div className="flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-emerald-950/5 p-1 self-start sm:self-auto">
           {(
             [
               { id: 'iqra', label: 'Iqra Jilid 1–6' },
               { id: 'hijaiyah', label: 'Huruf Hijaiyah' },
               { id: 'tajwid', label: 'Panduan Tajwid' },
+              { id: 'pegon', label: 'Belajar Pegon' },
             ] as const
           ).map((t) => (
             <button
@@ -435,6 +437,9 @@ export const MengajiPanel: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB 4: BELAJAR PEGON & MEMBACANYA */}
+      {tab === 'pegon' && <PegonLearningSection />}
     </div>
   );
 };

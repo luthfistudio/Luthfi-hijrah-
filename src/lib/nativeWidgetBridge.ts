@@ -60,11 +60,13 @@ interface WidgetBridgePlugin {
     enabled: boolean;
     withBeduk: boolean;
     trackFile: string;
+    introText?: string;
     alarmsJson?: string;
   }): Promise<{ synced: boolean; scheduled: number; error?: string }>;
   testNativeAdzan(options: {
     withBeduk: boolean;
     trackFile: string;
+    introText?: string;
     cityName: string;
   }): Promise<{ started: boolean; error?: string }>;
   stopNativeAdzan(): Promise<{ stopped: boolean }>;
@@ -179,6 +181,7 @@ export async function syncAdzanAlarmToNative(options: {
   enabled: boolean;
   withBeduk: boolean;
   trackUrl: string;
+  introText?: string;
   alarms: Array<{ label: string; atMs: number }>;
 }): Promise<boolean> {
   if (!isNativeAndroidApp()) {
@@ -189,6 +192,7 @@ export async function syncAdzanAlarmToNative(options: {
       enabled: options.enabled,
       withBeduk: options.withBeduk,
       trackFile: extractAdzanTrackFilename(options.trackUrl),
+      introText: options.introText,
       alarmsJson: JSON.stringify(options.alarms),
     });
     return Boolean(res?.synced);
@@ -200,6 +204,7 @@ export async function syncAdzanAlarmToNative(options: {
 export async function testNativeAdzanPlayback(options: {
   withBeduk: boolean;
   trackUrl: string;
+  introText?: string;
   cityName: string;
 }): Promise<boolean> {
   if (!isNativeAndroidApp()) {
@@ -209,6 +214,7 @@ export async function testNativeAdzanPlayback(options: {
     const res = await WidgetBridge.testNativeAdzan({
       withBeduk: options.withBeduk,
       trackFile: extractAdzanTrackFilename(options.trackUrl),
+      introText: options.introText,
       cityName: options.cityName,
     });
     return Boolean(res?.started);

@@ -36,8 +36,8 @@ public class ReminderPlaybackService extends Service {
   public static final String EXTRA_NOTIF_ID = "notifId";
 
   private static final int FG_NOTIFICATION_ID = 8799;
-  private static final String SILENT_CHANNEL_ID = "luthfi-reminder-audio-playing-v1";
-  private static final String BRAND_SUFFIX = "dari Aplikasi Luthfi Hijrah";
+  private static final String SILENT_CHANNEL_ID = "ayo-hijrah-reminder-audio-playing-v2";
+  private static final String BRAND_SUFFIX = "dari Aplikasi Ayo Hijrah";
   private static final long CHIME_SAFETY_TIMEOUT_MS = 3500L;
   private static final long POST_CHIME_PAUSE_MS = 900L;
   private static final long TTS_INIT_TIMEOUT_MS = 7000L;
@@ -113,8 +113,12 @@ public class ReminderPlaybackService extends Service {
     final int myToken = ++sessionToken;
 
     audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-    if (audioManager != null && audioManager.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
-      // Respect strict Silent mode while keeping notification visible
+    boolean strictSilent = audioManager != null
+        && audioManager.getRingerMode() == AudioManager.RINGER_MODE_SILENT
+        && audioManager.getStreamVolume(AudioManager.STREAM_ALARM) <= 0
+        && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0;
+    if (strictSilent) {
+      // Respect strict Silent mode only when all audio streams are muted
       stopPlaybackAndExit(false);
       return START_NOT_STICKY;
     }
@@ -208,7 +212,7 @@ public class ReminderPlaybackService extends Service {
       if (wakeLock == null) {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
-          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "luthfihijrah:reminder_audio");
+          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ayohijrah:reminder_audio");
           wakeLock.setReferenceCounted(false);
         }
       }

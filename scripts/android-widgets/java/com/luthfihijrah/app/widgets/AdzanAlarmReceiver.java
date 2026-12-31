@@ -19,7 +19,7 @@ import com.luthfihijrah.app.R;
 public class AdzanAlarmReceiver extends BroadcastReceiver {
   public static final String ACTION_TRIGGER_ADZAN = "com.luthfihijrah.app.ACTION_TRIGGER_ADZAN";
   public static final String ACTION_STOP_ADZAN = "com.luthfihijrah.app.ACTION_STOP_ADZAN";
-  private static final String FALLBACK_CHANNEL_ID = "luthfi-adzan-alarm-v3";
+  private static final String FALLBACK_CHANNEL_ID = "ayo-hijrah-adzan-alarm-v5";
 
   @Override
   public void onReceive(Context context, Intent intent) {
@@ -37,6 +37,7 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
       NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
       if (nm != null) {
         nm.cancel(AdzanPlaybackService.NOTIFICATION_ID);
+        nm.cancel(AdzanPlaybackService.NOTIFICATION_ID + 1);
       }
       return;
     }
@@ -59,8 +60,8 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
     try {
       PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
       if (pm != null) {
-        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "luthfihijrah:adzan_receiver");
-        wl.acquire(10000L);
+        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ayohijrah:adzan_receiver");
+        wl.acquire(15000L);
       }
     } catch (Exception ignored) {
     }
@@ -69,6 +70,7 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
     String cityName = intent.getStringExtra(AdzanPlaybackService.EXTRA_CITY_NAME);
     boolean withBeduk = intent.getBooleanExtra(AdzanPlaybackService.EXTRA_WITH_BEDUK, true);
     String trackFile = intent.getStringExtra(AdzanPlaybackService.EXTRA_TRACK_FILE);
+    String introText = intent.getStringExtra(AdzanPlaybackService.EXTRA_INTRO_TEXT);
     boolean isTest = intent.getBooleanExtra(AdzanPlaybackService.EXTRA_IS_TEST, false);
 
     if (prayerLabel == null || prayerLabel.trim().isEmpty()) {
@@ -78,6 +80,9 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
       cityName = IslamicWidgetHelper.getSavedCity(context).name;
     }
     trackFile = AdzanAlarmScheduler.sanitizeTrackFile(trackFile);
+    introText = (introText == null || introText.trim().isEmpty())
+        ? AdzanAlarmScheduler.getIntroText(context)
+        : AdzanAlarmScheduler.sanitizeIntroText(introText);
 
     // Reschedule upcoming prayer alarms right away so tomorrow continues automatically
     if (!isTest) {
@@ -93,6 +98,7 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
     serviceIntent.putExtra(AdzanPlaybackService.EXTRA_CITY_NAME, cityName);
     serviceIntent.putExtra(AdzanPlaybackService.EXTRA_WITH_BEDUK, withBeduk);
     serviceIntent.putExtra(AdzanPlaybackService.EXTRA_TRACK_FILE, trackFile);
+    serviceIntent.putExtra(AdzanPlaybackService.EXTRA_INTRO_TEXT, introText);
     serviceIntent.putExtra(AdzanPlaybackService.EXTRA_IS_TEST, isTest);
 
     boolean started = false;
@@ -107,7 +113,7 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
     }
 
     if (!started) {
-      postFallbackSoundNotification(context, prayerLabel, cityName);
+      postFallbackSoundNotification(context, prayerLabel, cityName, introText);
     }
 
     if (wl != null && wl.isHeld()) {
@@ -118,7 +124,8 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
     }
   }
 
-  private void postFallbackSoundNotification(Context ctx, String prayerLabel, String cityName) {
+  private void postFallbackSoundNotification(
+      Context ctx, String prayerLabel, String cityName, String introText) {
     try {
       NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
       if (nm == null) return;
@@ -129,7 +136,7 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         NotificationChannel ch = new NotificationChannel(
             FALLBACK_CHANNEL_ID,
-            "Alarm Adzan & Beduk 5 Waktu",
+            "Alarm Adzan & Beduk — Ayo Hijrah",
             NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription("Notifikasi dan suara adzan otomatis saat waktu sholat tiba.");
         AudioAttributes attrs = new AudioAttributes.Builder()
@@ -138,6 +145,13 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
             .build();
         ch.setSound(soundUri, attrs);
         ch.enableVibration(true);
+        ch.setVibrationPattern(new long[]{0, 500, 250, 500, 250, 500});
+        ch.enableLights(true);
+        ch.setLightColor(0xFFF59E0B);
+        try {
+          ch.setBypassDnd(true);
+        } catch (Exception ignored) {
+        }
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
       }
@@ -156,20 +170,35 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
 
       builder
           .setSmallIcon(R.drawable.ic_stat_adzan)
+          .setSubText("Ayo Hijrah")
           .setContentTitle("Waktu Sholat " + prayerLabel + " — " + cityName)
-          .setContentText("Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH.")
+          .setContentText(introText)
+          .setStyle(new Notification.BigTextStyle().bigText(introText))
           .setContentIntent(pi)
+          .setFullScreenIntent(pi, true)
           .setAutoCancel(true)
+          .setShowWhen(true)
           .setCategory(Notification.CATEGORY_ALARM);
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        builder.setVisibility(Notification.VISIBILITY_PUBLIC);
+      }
 
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.reaction_adzan));
+            BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
       } catch (Exception ignored) {
+        try {
+          builder.setLargeIcon(
+              BitmapFactory.decodeResource(ctx.getResources(), R.drawable.reaction_adzan));
+        } catch (Exception ignored2) {
+        }
       }
 
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         builder.setSound(soundUri);
+        builder.setPriority(Notification.PRIORITY_MAX);
+      } else {
         builder.setPriority(Notification.PRIORITY_MAX);
       }
 

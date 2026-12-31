@@ -58,8 +58,8 @@ export const PWAInstallButton: React.FC<{ variant?: 'header' | 'banner' }> = ({
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-xl font-bold text-emerald-950">
                 {isIOS
-                  ? 'Pasang Luthfi Hijrah di iPhone / iPad'
-                  : 'Pasang Aplikasi Luthfi Hijrah'}
+                  ? 'Pasang Ayo Hijrah di iPhone / iPad'
+                  : 'Pasang Aplikasi Ayo Hijrah'}
               </h3>
               <button
                 type="button"
@@ -92,7 +92,7 @@ export const PWAInstallButton: React.FC<{ variant?: 'header' | 'banner' }> = ({
                   Pilih <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.
                 </li>
                 <li>
-                  Ketuk <strong>Instal</strong> hingga ikon Luthfi Hijrah terpasang di HP Anda.
+                  Ketuk <strong>Instal</strong> hingga ikon Ayo Hijrah terpasang di HP Anda.
                 </li>
               </ol>
             )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { isSafeImageUrl, MAX_LOGO_IMAGE_CHARS } from '../lib/appConfig';
+import { DEFAULT_APP_LOGO_URL, isSafeImageUrl, MAX_LOGO_IMAGE_CHARS } from '../lib/appConfig';
 
 interface AppBrandLogoProps {
   logoUrl?: string;
@@ -32,27 +32,35 @@ export const AppBrandLogo: React.FC<AppBrandLogoProps> = ({
   shape = 'circle',
   className = '',
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [customFailed, setCustomFailed] = useState(false);
+  const [defaultFailed, setDefaultFailed] = useState(false);
 
   useEffect(() => {
-    setImgFailed(false);
+    setCustomFailed(false);
   }, [logoUrl]);
 
   const trimmed = logoUrl.trim();
-  const validLogo =
-    Boolean(trimmed) && !imgFailed && isSafeImageUrl(trimmed, MAX_LOGO_IMAGE_CHARS);
+  const hasValidCustom =
+    Boolean(trimmed) && !customFailed && isSafeImageUrl(trimmed, MAX_LOGO_IMAGE_CHARS);
+  const activeSrc = hasValidCustom ? trimmed : !defaultFailed ? DEFAULT_APP_LOGO_URL : '';
   const shapeCls = shape === 'circle' ? 'rounded-full' : 'rounded-xl';
 
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden border border-amber-400/50 bg-[#033A2C] shadow-sm ${SIZE_CLASSES[size]} ${shapeCls} ${className}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden bg-[#073622] shadow-sm ${SIZE_CLASSES[size]} ${shapeCls} ${className}`}
     >
-      {validLogo ? (
+      {activeSrc ? (
         <img
-          src={trimmed}
+          src={activeSrc}
           alt={`Logo ${appName}`}
           className="h-full w-full object-cover"
-          onError={() => setImgFailed(true)}
+          onError={() => {
+            if (hasValidCustom) {
+              setCustomFailed(true);
+            } else {
+              setDefaultFailed(true);
+            }
+          }}
         />
       ) : (
         <svg viewBox="0 0 64 64" className={ICON_CLASSES[size]} aria-hidden="true">

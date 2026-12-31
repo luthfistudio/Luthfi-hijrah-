@@ -11,7 +11,7 @@
     @android.webkit.JavascriptInterface public *;
 }
 
-# Luthfi Hijrah MainActivity, WidgetBridgePlugin & 4 Home Screen Widget receivers
+# Ayo Hijrah MainActivity, WidgetBridgePlugin & Home Screen Widget receivers
 -keep class com.luthfihijrah.app.MainActivity { *; }
 -keep class com.luthfihijrah.app.widgets.** { *; }
 -keep class * extends android.appwidget.AppWidgetProvider { *; }

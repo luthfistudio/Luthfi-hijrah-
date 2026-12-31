@@ -12,9 +12,9 @@ import {
   type ReminderSettings,
 } from './notifications';
 
-export const ADZAN_CHANNEL_ID = 'luthfi-adzan-alarm-v4';
-export const REMINDER_CHANNEL_ID = 'luthfi-ibadah-reminder-v5';
-export const OWNER_ALERT_CHANNEL_ID = 'luthfi-owner-alerts-v1';
+export const ADZAN_CHANNEL_ID = 'ayo-hijrah-adzan-alarm-v5';
+export const REMINDER_CHANNEL_ID = 'ayo-hijrah-ibadah-reminder-v6';
+export const OWNER_ALERT_CHANNEL_ID = 'ayo-hijrah-owner-alerts-v2';
 
 const SCHEDULED_ID_MIN = 1001;
 const SCHEDULED_ID_MAX = 8999;
@@ -100,7 +100,7 @@ async function ensureChannelsCreated(): Promise<void> {
     await LocalNotifications.createChannel({
       id: REMINDER_CHANNEL_ID,
       name: 'Pengingat Ibadah, Hadits & Doa',
-      description: 'Notifikasi dan suara pengingat ibadah dari Aplikasi Luthfi Hijrah.',
+      description: 'Notifikasi dan suara pengingat ibadah dari Aplikasi Ayo Hijrah.',
       importance: 5,
       visibility: 1,
       sound: 'reminder_chime.wav',

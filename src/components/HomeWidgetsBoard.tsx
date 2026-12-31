@@ -367,7 +367,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     setShowHomescreenGuide(true);
     if (result.reason === 'not_native_apk') {
       setPinFeedback(
-        'Anda sedang membuka versi Web/Browser (PWA). Pasang file APK Android Luthfi Hijrah terlebih dahulu agar widget bisa ditambahkan ke layar utama HP.',
+        'Anda sedang membuka versi Web/Browser (PWA). Pasang file APK Android Ayo Hijrah terlebih dahulu agar widget bisa ditambahkan ke layar utama HP.',
       );
     } else if (result.reason === 'plugin_missing') {
       setPinFeedback(
@@ -375,7 +375,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
       );
     } else {
       setPinFeedback(
-        'Peluncur HP Anda tidak mengizinkan pemasangan otomatis. Silakan tekan lama layar utama HP → Widget → cari "Luthfi Hijrah".',
+        'Peluncur HP Anda tidak mengizinkan pemasangan otomatis. Silakan tekan lama layar utama HP → Widget → cari "Ayo Hijrah".',
       );
     }
   };
@@ -502,12 +502,12 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
         : 'text-xl sm:text-2xl leading-[2.55]';
 
   return (
-    <section aria-label="Widget Layar Utama Otomatis Luthfi Hijrah" className="space-y-4">
+    <section aria-label="Widget Layar Utama Otomatis Ayo Hijrah" className="space-y-4">
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <h2 className="font-display text-2xl font-bold text-emerald-950">
-            Widget Luthfi Hijrah
+            Widget Ayo Hijrah
           </h2>
           <p className="text-xs text-emerald-900/65">
             Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa, Kiblat &amp; Al-Qur&apos;an Full Layar
@@ -529,7 +529,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           <p className="font-bold text-sm text-emerald-950">
             {widgetStatus.isNativeAndroid
               ? widgetStatus.supported
-                ? 'Pasang 5 Widget Luthfi Hijrah ke Layar Utama HP'
+                ? 'Pasang 5 Widget Ayo Hijrah ke Layar Utama HP'
                 : 'Pembaruan APK Diperlukan untuk Widget Layar Utama'
               : 'Anda Membuka Versi Web / PWA (Bukan APK Android)'}
           </p>
@@ -537,7 +537,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           {!widgetStatus.isNativeAndroid ? (
             <div className="space-y-2 text-emerald-900/85">
               <p>
-                Saat ini Anda membuka Luthfi Hijrah melalui <strong>browser / Web PWA</strong>. Pada Android, aplikasi web tidak dapat memunculkan widget di daftar widget HP — Anda perlu memasang versi <strong>APK Android</strong>.
+                Saat ini Anda membuka Ayo Hijrah melalui <strong>browser / Web PWA</strong>. Pada Android, aplikasi web tidak dapat memunculkan widget di daftar widget HP — Anda perlu memasang versi <strong>APK Android</strong>.
               </p>
               {apkRelease?.available && apkRelease.downloadUrl ? (
                 <button
@@ -546,7 +546,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#044E3B] px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>Download APK Android ({apkRelease.fileName || 'Luthfi-Hijrah-Android.apk'})</span>
+                  <span>Download APK Android ({apkRelease.fileName || 'Ayo-Hijrah-Android.apk'})</span>
                 </button>
               ) : (
                 <p className="text-emerald-900/75">
@@ -563,7 +563,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           ) : (
             <div className="space-y-3 text-emerald-900/85">
               <p>
-                Ketuk salah satu tombol di bawah untuk memasang widget langsung ke layar utama HP, atau tekan lama layar utama HP → <strong>Widget</strong> → cari <strong>Luthfi Hijrah</strong>:
+                Ketuk salah satu tombol di bawah untuk memasang widget langsung ke layar utama HP, atau tekan lama layar utama HP → <strong>Widget</strong> → cari <strong>Ayo Hijrah</strong>:
               </p>
               <div className="flex flex-wrap gap-2">
                 {(
@@ -587,7 +587,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 ))}
               </div>
               <p className="text-[11px] text-emerald-900/65">
-                Catatan untuk HP OPPO/Realme/Xiaomi/Vivo: jika nama <strong>Luthfi Hijrah</strong> belum tampil di daftar widget setelah instal APK baru, tutup lalu buka ulang layar utama atau cari kata kunci <em>Adzan / Luthfi</em> di kotak pencarian widget HP.
+                Catatan untuk HP OPPO/Realme/Xiaomi/Vivo: jika nama <strong>Ayo Hijrah</strong> belum tampil di daftar widget setelah instal APK baru, tutup lalu buka ulang layar utama atau cari kata kunci <em>Adzan / Ayo Hijrah</em> di kotak pencarian widget HP.
               </p>
             </div>
           )}
@@ -607,10 +607,10 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-2.5">
               <div className="flex items-start gap-2.5 min-w-0">
-                <MascotSticker reaction="adzan" size="sm" alt="Reaksi Adzan Luthfi Hijrah" />
+                <MascotSticker reaction="adzan" size="sm" alt="Reaksi Adzan Ayo Hijrah" />
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-amber-300 truncate">
-                    Luthfi Hijrah · Jadwal Adzan · {selectedCity.name}
+                    Ayo Hijrah · Jadwal Adzan · {selectedCity.name}
                   </p>
                   <div className="mt-0.5 flex items-baseline gap-2.5">
                     <h3 className="font-display text-2xl font-bold text-white truncate">
@@ -658,7 +658,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/15 pt-3 text-xs">
             <span className="text-[11px] font-semibold tracking-wide text-amber-200/80 truncate">
-              Luthfi Hijrah
+              Ayo Hijrah
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -687,7 +687,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium text-amber-700">
-                  Luthfi Hijrah · Kalender Hijriyah
+                  Ayo Hijrah · Kalender Hijriyah
                 </p>
                 <h3 className="mt-1 font-display text-2xl font-bold text-emerald-950">
                   {todayHijri.formatted}
@@ -732,7 +732,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
             <span className="text-[11px] font-semibold tracking-wide text-amber-800/80">
-              Luthfi Hijrah · Ummul Qura
+              Ayo Hijrah · Ummul Qura
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -770,7 +770,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                 />
                 <div className="flex items-center gap-1.5">
                   <ScrollText className="h-4 w-4 text-amber-700" />
-                  <span>Luthfi Hijrah · Inspirasi · {dateKey}</span>
+                  <span>Ayo Hijrah · Inspirasi · {dateKey}</span>
                 </div>
               </div>
 
@@ -926,7 +926,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
               <p className="text-[11px] font-medium text-amber-700">
-                Luthfi Hijrah · Arah Kiblat · {selectedCity.name}
+                Ayo Hijrah · Arah Kiblat · {selectedCity.name}
               </p>
               <div className="flex items-baseline gap-2">
                 <h3 className="font-mono text-3xl font-bold tabular-nums text-emerald-950">
@@ -1018,7 +1018,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
             <span className="text-[11px] font-semibold tracking-wide text-amber-800/80">
-              Luthfi Hijrah · 21.42° LU, 39.83° BT
+              Ayo Hijrah · 21.42° LU, 39.83° BT
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -1056,7 +1056,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     <div className="min-w-0">
                       <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
                         <BookOpen className="h-3.5 w-3.5" />
-                        <span>Luthfi Hijrah · Widget Al-Qur&apos;an · Semua Ayat</span>
+                        <span>Ayo Hijrah · Widget Al-Qur&apos;an · Semua Ayat</span>
                       </p>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <select
@@ -1263,7 +1263,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   ))}
                 </div>
                 <span className="text-[11px] font-semibold tracking-wide text-amber-200/80">
-                  Luthfi Hijrah · Offline Siap
+                  Ayo Hijrah · Offline Siap
                 </span>
               </div>
             </article>
@@ -1292,7 +1292,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
               </button>
               <div className="min-w-0">
                 <p className="text-[10px] font-semibold text-amber-300 truncate">
-                  Luthfi Hijrah · Widget Al-Qur&apos;an Full Layar
+                  Ayo Hijrah · Widget Al-Qur&apos;an Full Layar
                 </p>
                 <select
                   aria-label="Pilih Surah Al-Qur'an"
@@ -1476,7 +1476,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   <span>Sebelumnya</span>
                 </button>
                 <span className="text-[11px] font-semibold text-amber-800">
-                  Luthfi Hijrah
+                  Ayo Hijrah
                 </span>
                 <button
                   type="button"

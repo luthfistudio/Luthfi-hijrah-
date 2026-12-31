@@ -75,7 +75,7 @@ export function MascotSticker({
   ring = 'gold',
 }: MascotStickerProps) {
   const src = MASCOT_REACTIONS[reaction] || MASCOT_REACTIONS.salam;
-  const fallbackLabel = MASCOT_LABELS[reaction] || 'Luthfi Hijrah';
+  const fallbackLabel = MASCOT_LABELS[reaction] || 'Ayo Hijrah';
 
   return (
     <span
@@ -84,7 +84,7 @@ export function MascotSticker({
     >
       <img
         src={src}
-        alt={alt || `Reaksi ${fallbackLabel} Luthfi Hijrah`}
+        alt={alt || `Reaksi ${fallbackLabel} Ayo Hijrah`}
         loading="lazy"
         draggable={false}
         className="w-full h-full object-contain rounded-[inherit]"

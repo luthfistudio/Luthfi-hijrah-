@@ -82,8 +82,8 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     setPerm(res);
     if (res === 'granted') {
       const sent = await dispatchIslamicNotification(
-        'Luthfi Hijrah — Pengingat Aktif',
-        'Notifikasi Adzan, Tilawah Subuh & Maghrib, Mengaji Harian, serta Doa Pagi & Sore telah aktif, dari Aplikasi Luthfi Hijrah.',
+        'Ayo Hijrah — Pengingat Aktif',
+        'Notifikasi Adzan, Tilawah Subuh & Maghrib, Mengaji Harian, serta Doa Pagi & Sore telah aktif, dari Aplikasi Ayo Hijrah.',
       );
       setFeedback(
         sent
@@ -95,7 +95,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
     } else if (res === 'denied') {
       setFeedback(
         isNative
-          ? 'Izin notifikasi HP ditolak. Buka Pengaturan Aplikasi > Luthfi Hijrah > Notifikasi untuk mengaktifkan.'
+          ? 'Izin notifikasi HP ditolak. Buka Pengaturan Aplikasi > Ayo Hijrah > Notifikasi untuk mengaktifkan.'
           : 'Izin notifikasi ditolak browser. Aktifkan melalui ikon gembok di bilah alamat.',
       );
     } else {
@@ -159,7 +159,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'quranSubuhTime',
       title: "Baca Al-Qur'an Ba'da Subuh",
       desc: 'Pengingat tilawah Al-Qur’an di waktu fajar yang penuh keberkahan.',
-      sampleBody: "Waktunya tilawah Al-Qur'an Ba'da Subuh, dari Aplikasi Luthfi Hijrah.",
+      sampleBody: "Waktunya tilawah Al-Qur'an Ba'da Subuh, dari Aplikasi Ayo Hijrah.",
       reaction: 'quran',
     },
     {
@@ -167,7 +167,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'quranMaghribTime',
       title: "Baca Al-Qur'an Ba'da Maghrib",
       desc: 'Pengingat membaca ayat suci Al-Qur’an antara Maghrib dan Isya.',
-      sampleBody: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib Anda, dari Aplikasi Luthfi Hijrah.",
+      sampleBody: "Saatnya melanjutkan bacaan Al-Qur'an Ba'da Maghrib Anda, dari Aplikasi Ayo Hijrah.",
       reaction: 'quran',
     },
     {
@@ -175,7 +175,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'mengajiHarianTime',
       title: 'Mengaji Harian (Iqra & Tajwid)',
       desc: 'Pengingat latihan makhraj huruf hijaiyah, Iqra, dan kaidah tajwid.',
-      sampleBody: 'Ayo luangkan 10 menit belajar mengaji Iqra & Tajwid hari ini, dari Aplikasi Luthfi Hijrah.',
+      sampleBody: 'Ayo luangkan 10 menit belajar mengaji Iqra & Tajwid hari ini, dari Aplikasi Ayo Hijrah.',
       reaction: 'spirit',
     },
     {
@@ -183,7 +183,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'doaPagiTime',
       title: 'Dzikir & Doa Pagi',
       desc: 'Pengingat membaca doa perlindungan dan dzikir pagi sebelum beraktivitas.',
-      sampleBody: 'Awali pagi dengan Dzikir & Doa Pagi agar senantiasa dalam lindungan Allah, dari Aplikasi Luthfi Hijrah.',
+      sampleBody: 'Awali pagi dengan Dzikir & Doa Pagi agar senantiasa dalam lindungan Allah, dari Aplikasi Ayo Hijrah.',
       reaction: 'doa',
     },
     {
@@ -191,7 +191,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
       timeKey: 'doaSoreTime',
       title: 'Dzikir & Doa Sore',
       desc: 'Pengingat membaca dzikir petang dan doa syukur menjelang malam.',
-      sampleBody: 'Waktunya Dzikir & Doa Sore untuk ketenangan hati di penghujung hari, dari Aplikasi Luthfi Hijrah.',
+      sampleBody: 'Waktunya Dzikir & Doa Sore untuk ketenangan hati di penghujung hari, dari Aplikasi Ayo Hijrah.',
       reaction: 'tasbih',
     },
   ];
@@ -248,7 +248,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <strong>Alarm</strong> agar tetap berbunyi meski HP terkunci atau aplikasi ditutup. Pastikan{' '}
           <strong>Volume Alarm</strong> dinaikkan, izin <strong>Notifikasi</strong> &amp;{' '}
           <strong>Alarm &amp; Pengingat</strong> aktif, dan pembatasan baterai untuk{' '}
-          <strong>Luthfi Hijrah</strong> dimatikan (terutama di HP vivo / Xiaomi / Oppo).
+          <strong>Ayo Hijrah</strong> dimatikan (terutama di HP vivo / Xiaomi / Oppo).
         </div>
       )}
 
@@ -486,7 +486,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
             type="button"
             onClick={() =>
               void handleTestItem(
-                'Waktu Sholat Telah Tiba — Luthfi Hijrah',
+                'Waktu Sholat Telah Tiba — Ayo Hijrah',
                 'Mari bersiap menunaikan sholat fardhu tepat waktu.',
               )
             }

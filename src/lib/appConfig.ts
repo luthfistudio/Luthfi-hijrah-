@@ -265,8 +265,10 @@ export const MAX_LOGO_IMAGE_CHARS = 120000;
 export const MAX_QRIS_IMAGE_CHARS = 220000;
 export const MAX_PROOF_IMAGE_CHARS = 280000;
 
+export const DEFAULT_APP_LOGO_URL = '/ayo-hijrah-logo.png';
+
 export const DEFAULT_APP_CONFIG: AppGlobalConfig = {
-  appName: 'Luthfi Hijrah',
+  appName: 'Ayo Hijrah',
   appTagline: "Sahabat Ibadah Harian, Al-Qur'an 114 Surah, Hadits & Panduan Mengaji",
   appLogoUrl: '',
   themeId: 'emerald',
@@ -277,16 +279,16 @@ export const DEFAULT_APP_CONFIG: AppGlobalConfig = {
     'Bantu pengembangan dan perawatan aplikasi ibadah agar tetap gratis, bebas iklan, dan bermanfaat bagi semakin banyak umat. Nominal mulai Rp 10.000 seikhlasnya.',
   donationMinAmount: MIN_DONATION_AMOUNT,
   danaNumber: '',
-  danaAccountName: 'Owner Luthfi Hijrah',
+  danaAccountName: 'Owner Ayo Hijrah',
   qrisImageUrl: '',
-  qrisMerchantName: 'Luthfi Hijrah',
+  qrisMerchantName: 'Ayo Hijrah',
   runningTextEnabled: true,
   runningText:
     'Mari beramal jariyah & dukung pengembangan aplikasi ibadah mulai Rp 10.000 melalui tab Donasi (QRIS & DANA). Jazakallahu khairan kepada seluruh donatur!',
   adzanIntroText:
-    'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH',
+    'Kita akan mendengarkan kumandang adzan dari aplikasi AYO HIJRAH',
   noticeIntroPrefix: '',
-  noticeBrandSuffix: 'dari Aplikasi Luthfi Hijrah',
+  noticeBrandSuffix: 'dari Aplikasi Ayo Hijrah',
   updatedAt: '',
 };
 
@@ -320,7 +322,9 @@ export function sanitizeAppConfig(raw: Partial<AppGlobalConfig> | null | undefin
   }
   const cleanName =
     typeof raw.appName === 'string' && raw.appName.trim().length > 0
-      ? raw.appName.trim().slice(0, 60)
+      ? /^luthfi\s+hijrah$/i.test(raw.appName.trim())
+        ? DEFAULT_APP_CONFIG.appName
+        : raw.appName.trim().slice(0, 60)
       : DEFAULT_APP_CONFIG.appName;
   const cleanTagline =
     typeof raw.appTagline === 'string'
@@ -360,12 +364,12 @@ export function sanitizeAppConfig(raw: Partial<AppGlobalConfig> | null | undefin
         : '',
     danaAccountName:
       typeof raw.danaAccountName === 'string'
-        ? raw.danaAccountName.trim().slice(0, 80)
+        ? raw.danaAccountName.trim().replace(/^Owner Luthfi Hijrah$/i, DEFAULT_APP_CONFIG.danaAccountName).slice(0, 80)
         : DEFAULT_APP_CONFIG.danaAccountName,
     qrisImageUrl: cleanQris,
     qrisMerchantName:
       typeof raw.qrisMerchantName === 'string'
-        ? raw.qrisMerchantName.trim().slice(0, 80)
+        ? raw.qrisMerchantName.trim().replace(/^Luthfi Hijrah$/i, cleanName).slice(0, 80)
         : cleanName,
     runningTextEnabled:
       typeof raw.runningTextEnabled === 'boolean' ? raw.runningTextEnabled : true,
@@ -375,15 +379,15 @@ export function sanitizeAppConfig(raw: Partial<AppGlobalConfig> | null | undefin
         : DEFAULT_APP_CONFIG.runningText,
     adzanIntroText:
       typeof raw.adzanIntroText === 'string' && raw.adzanIntroText.trim()
-        ? raw.adzanIntroText.trim().slice(0, 180)
+        ? raw.adzanIntroText.trim().replace(/LUTHFI HIJRAH/gi, 'AYO HIJRAH').slice(0, 180)
         : DEFAULT_APP_CONFIG.adzanIntroText,
     noticeIntroPrefix:
       typeof raw.noticeIntroPrefix === 'string'
-        ? raw.noticeIntroPrefix.trim().slice(0, 120)
+        ? raw.noticeIntroPrefix.trim().replace(/Luthfi Hijrah/gi, 'Ayo Hijrah').slice(0, 120)
         : '',
     noticeBrandSuffix:
       typeof raw.noticeBrandSuffix === 'string'
-        ? raw.noticeBrandSuffix.trim().slice(0, 100)
+        ? raw.noticeBrandSuffix.trim().replace(/Luthfi Hijrah/gi, 'Ayo Hijrah').slice(0, 100)
         : DEFAULT_APP_CONFIG.noticeBrandSuffix,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
     updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy.slice(0, 128) : undefined,
@@ -577,8 +581,8 @@ export function applyAppThemeAndBrand(config: AppGlobalConfig): void {
       iconLink.setAttribute('href', safeLogo);
       iconLink.removeAttribute('type');
     } else {
-      iconLink.setAttribute('href', '/icon.svg');
-      iconLink.setAttribute('type', 'image/svg+xml');
+      iconLink.setAttribute('href', DEFAULT_APP_LOGO_URL);
+      iconLink.setAttribute('type', 'image/png');
     }
   }
   const appleIconLink = document.querySelector('link[rel="apple-touch-icon"]');

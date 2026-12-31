@@ -206,7 +206,7 @@ export async function speakIndonesianMeaningAudio(
   acquirePlaybackWakeLock();
   updateMediaSession({
     title,
-    artist: 'Luthfi Hijrah',
+    artist: 'Ayo Hijrah',
     album: 'Audio Terjemahan',
     isPlaying: true,
     onStop: () => stopIndonesianMeaningAudio(),

@@ -12,15 +12,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: ['ayo-hijrah-logo.png', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Luthfi Hijrah',
-          short_name: 'LuthfiHijrah',
+          name: 'Ayo Hijrah',
+          short_name: 'Ayo Hijrah',
           description:
-            'Aplikasi web dan PWA islami modern dengan jadwal sholat, adzan beduk otomatis, arah kiblat, Al-Quran 114 surah, belajar mengaji, hadits dan doa.',
-          theme_color: '#044E3B',
-          background_color: '#022C22',
+            'Aplikasi web dan PWA islami modern dengan jadwal sholat, adzan beduk otomatis, arah kiblat, Al-Quran 114 surah, belajar mengaji dan Pegon, hadits dan doa.',
+          theme_color: '#073622',
+          background_color: '#073622',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
@@ -53,7 +53,7 @@ export default defineConfig(() => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,webp,svg,woff,woff2,json,mp3}'],
-          globIgnores: ['**/data/hadith/**'],
+          globIgnores: ['**/data/hadith/**', '**/assets/aistudio/1798695616629_fa577355.png'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {

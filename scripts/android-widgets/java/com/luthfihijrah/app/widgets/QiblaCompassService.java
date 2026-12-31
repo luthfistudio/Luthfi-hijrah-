@@ -227,7 +227,7 @@ public class QiblaCompassService extends Service implements SensorEventListener 
 
       builder
           .setSmallIcon(R.drawable.ic_stat_adzan)
-          .setContentTitle("Kompas Kiblat Live · Luthfi Hijrah")
+          .setContentTitle("Kompas Kiblat Live · Ayo Hijrah")
           .setContentText("Widget kompas bergerak mengikuti arah ponsel (jeda otomatis saat layar mati).")
           .setContentIntent(openPi)
           .setOngoing(true)

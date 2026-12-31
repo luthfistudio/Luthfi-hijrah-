@@ -587,7 +587,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const claimOwnerUsername = async (password: string, displayName?: string) => {
     if (shouldUseFirebaseDirectAuth()) {
-      await registerWithUsername('touwengs', displayName || 'Owner Luthfi Hijrah', password);
+      await registerWithUsername('touwengs', displayName || 'Owner Ayo Hijrah', password);
       return;
     }
     const resp = await fetch(buildApiUrl('/api/auth/owner/claim'), {
@@ -596,7 +596,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         username: 'touwengs',
-        displayName: displayName || 'Owner Luthfi Hijrah',
+        displayName: displayName || 'Owner Ayo Hijrah',
         password,
       }),
     });

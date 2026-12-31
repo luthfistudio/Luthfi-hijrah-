@@ -617,7 +617,7 @@ public class MainActivity extends BridgeActivity {
       card.setBackground(cardBg);
 
       TextView title = new TextView(this);
-      title.setText("Luthfi Hijrah — Diagnostik Layar");
+      title.setText("Ayo Hijrah — Diagnostik Layar");
       title.setTextColor(Color.parseColor("#FEF3C7"));
       title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
       title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -895,7 +895,7 @@ const widgetReceiversXml = `
             android:name="com.luthfihijrah.app.widgets.AdzanWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="Jadwal Adzan · Luthfi Hijrah">
+            android:label="Jadwal Adzan · Ayo Hijrah">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -911,7 +911,7 @@ const widgetReceiversXml = `
             android:name="com.luthfihijrah.app.widgets.CalendarWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="Kalender Hijriyah · Luthfi Hijrah">
+            android:label="Kalender Hijriyah · Ayo Hijrah">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -940,7 +940,7 @@ const widgetReceiversXml = `
             android:name="com.luthfihijrah.app.widgets.QiblaWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="Arah Kiblat · Luthfi Hijrah">
+            android:label="Arah Kiblat · Ayo Hijrah">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -967,7 +967,7 @@ const widgetReceiversXml = `
             android:name="com.luthfihijrah.app.widgets.QuranWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="Al-Qur'an · Luthfi Hijrah">
+            android:label="Al-Qur'an · Ayo Hijrah">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -1026,7 +1026,7 @@ const quranReceiverXml = `
             android:name="com.luthfihijrah.app.widgets.QuranWidgetProvider"
             android:enabled="true"
             android:exported="true"
-            android:label="Al-Qur'an · Luthfi Hijrah">
+            android:label="Al-Qur'an · Ayo Hijrah">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -1113,6 +1113,9 @@ const qiblaServiceOnlyXml = `
 const requiredAlarmPermissions = [
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.SCHEDULE_EXACT_ALARM',
+  'android.permission.USE_EXACT_ALARM',
+  'android.permission.USE_FULL_SCREEN_INTENT',
+  'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
   'android.permission.VIBRATE',
   'android.permission.WAKE_LOCK',
   'android.permission.FOREGROUND_SERVICE',
@@ -1183,6 +1186,27 @@ if (!manifest.includes('ReminderPlaybackService')) {
             android:foregroundServiceType="mediaPlayback" />
 `;
   manifest = manifest.replace('</application>', `${reminderComponentsXml}\n    </application>`);
+}
+
+// Ensure launcher icon, roundIcon & label always point to Ayo Hijrah adaptive mipmaps and strings
+if (!manifest.includes('android:icon="@mipmap/ic_launcher"')) {
+  manifest = manifest.replace(
+    /android:icon="[^"]*"/,
+    'android:icon="@mipmap/ic_launcher"',
+  );
+}
+if (!manifest.includes('android:roundIcon="@mipmap/ic_launcher_round"')) {
+  if (/android:roundIcon="[^"]*"/.test(manifest)) {
+    manifest = manifest.replace(
+      /android:roundIcon="[^"]*"/,
+      'android:roundIcon="@mipmap/ic_launcher_round"',
+    );
+  } else {
+    manifest = manifest.replace(
+      '<application',
+      '<application\n        android:roundIcon="@mipmap/ic_launcher_round"',
+    );
+  }
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
@@ -1278,4 +1302,35 @@ android {`;
   }
 }
 
-console.log('Injected 5 native widgets, brand icons, splash, manifest hardening, ProGuard rules & release signing config.');
+// 5. Ensure Android launcher app_name & activity title are "Ayo Hijrah"
+const stringsXmlPath = path.join(androidMain, 'res', 'values', 'strings.xml');
+if (fs.existsSync(stringsXmlPath)) {
+  let stringsXml = fs.readFileSync(stringsXmlPath, 'utf8');
+  stringsXml = stringsXml
+    .replace(
+      /<string name="app_name">[^<]*<\/string>/,
+      '<string name="app_name">Ayo Hijrah</string>',
+    )
+    .replace(
+      /<string name="title_activity_main">[^<]*<\/string>/,
+      '<string name="title_activity_main">Ayo Hijrah</string>',
+    );
+  fs.writeFileSync(stringsXmlPath, stringsXml, 'utf8');
+}
+
+// Verify adaptive launcher icons & raw audio assets exist for APK launcher perfection
+const verifyFiles = [
+  path.join(androidMain, 'res', 'mipmap-anydpi-v26', 'ic_launcher.xml'),
+  path.join(androidMain, 'res', 'mipmap-anydpi-v26', 'ic_launcher_round.xml'),
+  path.join(androidMain, 'res', 'mipmap-xxxhdpi', 'ic_launcher_foreground.png'),
+  path.join(androidMain, 'res', 'mipmap-xxxhdpi', 'ic_launcher_round.png'),
+  path.join(androidMain, 'res', 'drawable', 'splash.png'),
+];
+for (const vf of verifyFiles) {
+  if (!fs.existsSync(vf)) {
+    console.error('Missing required launcher asset:', vf);
+    process.exit(1);
+  }
+}
+
+console.log('Injected 5 native widgets, Ayo Hijrah adaptive launcher icons & app_name, splash, full-screen/exact alarm permissions, ProGuard rules & release signing config.');

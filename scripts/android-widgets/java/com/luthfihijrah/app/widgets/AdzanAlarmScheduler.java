@@ -18,9 +18,12 @@ public final class AdzanAlarmScheduler {
   public static final String KEY_ADZAN_ENABLED = "adzan_alarm_enabled";
   public static final String KEY_ADZAN_BEDUK = "adzan_alarm_beduk";
   public static final String KEY_ADZAN_TRACK_FILE = "adzan_alarm_track_file";
+  public static final String KEY_ADZAN_INTRO_TEXT = "adzan_intro_text";
   public static final String KEY_ADZAN_CUSTOM_ALARMS = "adzan_alarm_custom_json";
 
   public static final String DEFAULT_TRACK_FILE = "mecca_56_22_43ade766.mp3";
+  public static final String DEFAULT_INTRO_TEXT =
+      "Kita akan mendengarkan kumandang adzan dari aplikasi AYO HIJRAH";
 
   private static final int ALARM_REQ_BASE = 7100;
   private static final int MAX_ALARM_SLOTS = 20;
@@ -49,6 +52,18 @@ public final class AdzanAlarmScheduler {
     return DEFAULT_TRACK_FILE;
   }
 
+  public static String sanitizeIntroText(String raw) {
+    if (raw == null) return DEFAULT_INTRO_TEXT;
+    String cleaned = raw.replaceAll("\\s+", " ").trim();
+    if (cleaned.isEmpty()) return DEFAULT_INTRO_TEXT;
+    // Upgrade legacy brand string automatically if still cached on older phones
+    cleaned = cleaned.replaceAll("(?i)LUTHFI HIJRAH", "AYO HIJRAH");
+    if (cleaned.length() > 180) {
+      cleaned = cleaned.substring(0, 180).trim();
+    }
+    return cleaned;
+  }
+
   public static boolean isEnabled(Context ctx) {
     SharedPreferences prefs = ctx.getSharedPreferences(IslamicWidgetHelper.PREFS_NAME, Context.MODE_PRIVATE);
     return prefs.getBoolean(KEY_ADZAN_ENABLED, true);
@@ -64,12 +79,27 @@ public final class AdzanAlarmScheduler {
     return sanitizeTrackFile(prefs.getString(KEY_ADZAN_TRACK_FILE, DEFAULT_TRACK_FILE));
   }
 
+  public static String getIntroText(Context ctx) {
+    SharedPreferences prefs = ctx.getSharedPreferences(IslamicWidgetHelper.PREFS_NAME, Context.MODE_PRIVATE);
+    return sanitizeIntroText(prefs.getString(KEY_ADZAN_INTRO_TEXT, DEFAULT_INTRO_TEXT));
+  }
+
   public static void saveConfig(
       Context ctx,
       boolean enabled,
       boolean withBeduk,
       String trackFile,
       String customAlarmsJson) {
+    saveConfig(ctx, enabled, withBeduk, trackFile, customAlarmsJson, null);
+  }
+
+  public static void saveConfig(
+      Context ctx,
+      boolean enabled,
+      boolean withBeduk,
+      String trackFile,
+      String customAlarmsJson,
+      String introText) {
     SharedPreferences prefs = ctx.getSharedPreferences(IslamicWidgetHelper.PREFS_NAME, Context.MODE_PRIVATE);
     SharedPreferences.Editor editor = prefs.edit()
         .putBoolean(KEY_ADZAN_ENABLED, enabled)
@@ -77,6 +107,9 @@ public final class AdzanAlarmScheduler {
         .putString(KEY_ADZAN_TRACK_FILE, sanitizeTrackFile(trackFile));
     if (customAlarmsJson != null) {
       editor.putString(KEY_ADZAN_CUSTOM_ALARMS, customAlarmsJson);
+    }
+    if (introText != null && !introText.trim().isEmpty()) {
+      editor.putString(KEY_ADZAN_INTRO_TEXT, sanitizeIntroText(introText));
     }
     editor.apply();
   }
@@ -114,6 +147,7 @@ public final class AdzanAlarmScheduler {
     IslamicWidgetHelper.CityConfig city = IslamicWidgetHelper.getSavedCity(ctx);
     boolean withBeduk = isBedukEnabled(ctx);
     String trackFile = getTrackFile(ctx);
+    String introText = getIntroText(ctx);
     long nowMs = System.currentTimeMillis();
     int slot = 0;
 
@@ -128,7 +162,7 @@ public final class AdzanAlarmScheduler {
           long atMs = obj.optLong("atMs", 0L);
           String label = obj.optString("label", "Sholat");
           if (atMs > nowMs + 5000L) {
-            if (scheduleOne(ctx, am, slot, atMs, label, city.name, withBeduk, trackFile)) {
+            if (scheduleOne(ctx, am, slot, atMs, label, city.name, withBeduk, trackFile, introText)) {
               slot++;
             }
           }
@@ -145,7 +179,7 @@ public final class AdzanAlarmScheduler {
         for (IslamicWidgetHelper.PrayerEpoch item : list) {
           if (slot >= MAX_ALARM_SLOTS) break;
           if (item.epochMs > nowMs + 5000L) {
-            if (scheduleOne(ctx, am, slot, item.epochMs, item.label, city.name, withBeduk, trackFile)) {
+            if (scheduleOne(ctx, am, slot, item.epochMs, item.label, city.name, withBeduk, trackFile, introText)) {
               slot++;
             }
           }
@@ -164,13 +198,15 @@ public final class AdzanAlarmScheduler {
       String prayerLabel,
       String cityName,
       boolean withBeduk,
-      String trackFile) {
+      String trackFile,
+      String introText) {
     Intent fireIntent = new Intent(ctx, AdzanAlarmReceiver.class);
     fireIntent.setAction(AdzanAlarmReceiver.ACTION_TRIGGER_ADZAN);
     fireIntent.putExtra(AdzanPlaybackService.EXTRA_PRAYER_LABEL, prayerLabel);
     fireIntent.putExtra(AdzanPlaybackService.EXTRA_CITY_NAME, cityName);
     fireIntent.putExtra(AdzanPlaybackService.EXTRA_WITH_BEDUK, withBeduk);
     fireIntent.putExtra(AdzanPlaybackService.EXTRA_TRACK_FILE, sanitizeTrackFile(trackFile));
+    fireIntent.putExtra(AdzanPlaybackService.EXTRA_INTRO_TEXT, sanitizeIntroText(introText));
     fireIntent.putExtra(AdzanPlaybackService.EXTRA_IS_TEST, false);
 
     int flags = PendingIntent.FLAG_UPDATE_CURRENT;

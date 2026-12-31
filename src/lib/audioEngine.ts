@@ -52,7 +52,7 @@ let isMediaElementUnlocked = false;
 let unlockListenerInstalled = false;
 
 export const ADZAN_INTRO_TEXT =
-  'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH';
+  'Kita akan mendengarkan kumandang adzan dari aplikasi AYO HIJRAH';
 
 let customAdzanIntroText = ADZAN_INTRO_TEXT;
 
@@ -473,7 +473,7 @@ async function startSharedAdzanPlayback(
   acquirePlaybackWakeLock();
   updateMediaSession({
     title: 'Kumandang Adzan',
-    artist: 'Luthfi Hijrah',
+    artist: 'Ayo Hijrah',
     album: 'Pengingat Sholat',
     isPlaying: true,
     onStop: () => {
@@ -905,7 +905,7 @@ export function speakArabicLesson(
   acquirePlaybackWakeLock();
   updateMediaSession({
     title,
-    artist: 'Luthfi Hijrah',
+    artist: 'Ayo Hijrah',
     album: primaryLang === 'ar' ? 'Audio Bacaan Arab' : 'Audio Terjemahan',
     isPlaying: true,
     onStop: () => stopActiveLessonAudio(),
@@ -965,7 +965,7 @@ export function speakArabicAndMeaning(
   acquirePlaybackWakeLock();
   updateMediaSession({
     title,
-    artist: 'Luthfi Hijrah',
+    artist: 'Ayo Hijrah',
     album: 'Audio Arab & Artinya',
     isPlaying: true,
     onStop: () => stopActiveLessonAudio(),
@@ -993,7 +993,7 @@ export function speakArabicAndMeaning(
         emitLessonState({ key: key || null, mode: 'both', stage: 'meaning' });
         updateMediaSession({
           title: `${title} — Artinya`,
-          artist: 'Luthfi Hijrah',
+          artist: 'Ayo Hijrah',
           album: 'Audio Arab & Artinya',
           isPlaying: true,
           onStop: () => stopActiveLessonAudio(),

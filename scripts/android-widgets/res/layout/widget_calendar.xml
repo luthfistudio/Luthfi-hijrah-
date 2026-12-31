@@ -44,7 +44,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Kalender Hijriyah &amp; Masehi · Luthfi Hijrah"
+            android:text="Kalender Hijriyah &amp; Masehi · Ayo Hijrah"
             android:textColor="#B45309"
             android:textSize="10sp"
             android:textStyle="bold" />
@@ -86,7 +86,7 @@
         android:layout_height="44dp"
         android:layout_marginStart="8dp"
         android:background="@drawable/widget_sticker_bg"
-        android:contentDescription="Stiker reaksi Kalender Luthfi Hijrah"
+        android:contentDescription="Stiker reaksi Kalender Ayo Hijrah"
         android:padding="2dp"
         android:scaleType="fitCenter"
         android:src="@drawable/reaction_salam" />

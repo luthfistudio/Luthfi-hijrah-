@@ -274,7 +274,7 @@ function writeAppReleaseConfig(cfg: AppReleaseConfig): void {
 }
 
 const DEFAULT_GLOBAL_BRAND_CONFIG: GlobalAppConfigRecord = {
-  appName: 'Luthfi Hijrah',
+  appName: 'Ayo Hijrah',
   appTagline: "Sahabat Ibadah Harian, Al-Qur'an 114 Surah, Hadits & Panduan Mengaji",
   appLogoUrl: '',
   themeId: 'emerald',
@@ -285,16 +285,16 @@ const DEFAULT_GLOBAL_BRAND_CONFIG: GlobalAppConfigRecord = {
     'Bantu pengembangan dan perawatan aplikasi ibadah agar tetap gratis, bebas iklan, dan bermanfaat bagi semakin banyak umat. Nominal mulai Rp 10.000 seikhlasnya.',
   donationMinAmount: 10000,
   danaNumber: '',
-  danaAccountName: 'Owner Luthfi Hijrah',
+  danaAccountName: 'Owner Ayo Hijrah',
   qrisImageUrl: '',
-  qrisMerchantName: 'Luthfi Hijrah',
+  qrisMerchantName: 'Ayo Hijrah',
   runningTextEnabled: true,
   runningText:
     'Mari beramal jariyah & dukung pengembangan aplikasi ibadah mulai Rp 10.000 melalui tab Donasi (QRIS & DANA). Jazakallahu khairan kepada seluruh donatur!',
   adzanIntroText:
-    'Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH',
+    'Kita akan mendengarkan kumandang adzan dari aplikasi AYO HIJRAH',
   noticeIntroPrefix: '',
-  noticeBrandSuffix: 'dari Aplikasi Luthfi Hijrah',
+  noticeBrandSuffix: 'dari Aplikasi Ayo Hijrah',
   updatedAt: '',
 };
 
@@ -454,7 +454,7 @@ async function resolveApkReleaseStatus(forceRefresh = false): Promise<ApkRelease
       mode: 'custom',
       repo: cfg.githubRepo || undefined,
       downloadUrl: cfg.customApkUrl,
-      fileName: 'Luthfi-Hijrah-Android.apk',
+      fileName: 'Ayo-Hijrah-Android.apk',
       updatedAt: cfg.updatedAt || undefined,
     };
   }
@@ -535,7 +535,7 @@ async function resolveApkReleaseStatus(forceRefresh = false): Promise<ApkRelease
           releaseUrl: data.html_url || `https://github.com/${cfg.githubRepo}/releases`,
           actionsUrl: `https://github.com/${cfg.githubRepo}/actions`,
           releasesUrl: `https://github.com/${cfg.githubRepo}/releases`,
-          fileName: apkAsset.name || 'Luthfi-Hijrah-Android.apk',
+          fileName: apkAsset.name || 'Ayo-Hijrah-Android.apk',
           sizeBytes: typeof apkAsset.size === 'number' ? apkAsset.size : undefined,
           updatedAt: apkAsset.updated_at || data.published_at || undefined,
         };
@@ -1032,7 +1032,7 @@ async function startServer(): Promise<void> {
     }
 
     const nowIso = new Date().toISOString();
-    const displayName = String(body.displayName || '').trim().slice(0, 120) || 'Owner Luthfi Hijrah';
+    const displayName = String(body.displayName || '').trim().slice(0, 120) || 'Owner Ayo Hijrah';
     const ownerRecord: UsernameUserRecord = {
       uid: 'owner_touwengs',
       username: OWNER_USERNAME,
@@ -1173,7 +1173,7 @@ async function startServer(): Promise<void> {
           ownerRecord = {
             uid: 'owner_touwengs',
             username: OWNER_USERNAME,
-            displayName: 'Owner Luthfi Hijrah',
+            displayName: 'Owner Ayo Hijrah',
             passwordHash: hashPassword(password),
             loginMethod: 'username',
             role: 'owner',
@@ -1468,7 +1468,7 @@ async function startServer(): Promise<void> {
 
     const waDigits = normalized.replace(/\D/g, '');
     const waText = encodeURIComponent(
-      `Assalamu'alaikum, kode verifikasi Luthfi Hijrah saya adalah ${code}`,
+      `Assalamu'alaikum, kode verifikasi Ayo Hijrah saya adalah ${code}`,
     );
 
     res.json({
@@ -2168,11 +2168,11 @@ async function startServer(): Promise<void> {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Luthfi Hijrah server berjalan di port ${PORT}`);
+    console.log(`Ayo Hijrah server berjalan di port ${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Gagal menjalankan server Luthfi Hijrah:', err);
+  console.error('Gagal menjalankan server Ayo Hijrah:', err);
   process.exit(1);
 });

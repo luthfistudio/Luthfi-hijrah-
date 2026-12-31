@@ -1142,7 +1142,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                   maxLength={60}
                   value={appNameInput}
                   onChange={(e) => setAppNameInput(e.target.value)}
-                  placeholder="Luthfi Hijrah"
+                  placeholder="Ayo Hijrah"
                   className="w-full min-h-[46px] rounded-xl border border-emerald-900/20 px-4 py-2.5 text-sm font-semibold text-emerald-950 focus:border-emerald-700 focus:outline-none"
                 />
               </div>
@@ -1883,7 +1883,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                   <p className="flex items-center gap-1.5 font-medium text-emerald-800">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span>
-                      APK aktif: <strong>{apkStatus.fileName || 'Luthfi-Hijrah-Android.apk'}</strong>
+                      APK aktif: <strong>{apkStatus.fileName || 'Ayo-Hijrah-Android.apk'}</strong>
                       {typeof apkStatus.sizeBytes === 'number'
                         ? ` (${(apkStatus.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`
                         : ''}
@@ -2210,7 +2210,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                   maxLength={180}
                   value={adzanIntroInput}
                   onChange={(e) => setAdzanIntroInput(e.target.value)}
-                  placeholder="Kita akan mendengarkan kumandang adzan dari aplikasi LUTHFI HIJRAH"
+                  placeholder="Kita akan mendengarkan kumandang adzan dari aplikasi AYO HIJRAH"
                   className="w-full rounded-xl border border-emerald-900/20 px-4 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-emerald-900/65">
@@ -2245,7 +2245,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                     maxLength={100}
                     value={noticeSuffixInput}
                     onChange={(e) => setNoticeSuffixInput(e.target.value)}
-                    placeholder="dari Aplikasi Luthfi Hijrah"
+                    placeholder="dari Aplikasi Ayo Hijrah"
                     className="w-full min-h-[44px] rounded-xl border border-emerald-900/20 px-3.5 py-2 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
                   />
                   <p className="mt-1 text-[11px] text-emerald-900/65">

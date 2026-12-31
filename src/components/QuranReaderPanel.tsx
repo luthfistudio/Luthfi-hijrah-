@@ -606,7 +606,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
           ? `QS. ${surah.nameLatin} — Basmallah`
           : `QS. ${surah.nameLatin} — Ayat ${ayah!.nomorAyat}`,
         artist: qari.name,
-        album: 'Murottal Al-Qur’an · Luthfi Hijrah',
+        album: 'Murottal Al-Qur’an · Ayo Hijrah',
         isPlaying: true,
         onPause: () => {
           if (audioRef.current) {
@@ -1625,7 +1625,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                   <div className="flex items-center justify-between gap-2 border-b border-amber-400/20 pb-2">
                     <div>
                       <p className="text-[10px] font-semibold text-amber-300">
-                        Luthfi Hijrah · Mode Lanskap Full Layar
+                        Ayo Hijrah · Mode Lanskap Full Layar
                       </p>
                       <h3 className="font-display text-xl font-bold">
                         QS. {selectedSurah.nameLatin} ({selectedSurah.ayatCount} Ayat)

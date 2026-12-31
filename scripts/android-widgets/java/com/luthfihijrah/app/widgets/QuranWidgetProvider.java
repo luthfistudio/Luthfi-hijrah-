@@ -45,7 +45,7 @@ public class QuranWidgetProvider extends AppWidgetProvider {
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quran);
     views.setImageViewResource(R.id.widget_quran_sticker, R.drawable.reaction_quran);
-    views.setTextViewText(R.id.widget_quran_header, "Luthfi Hijrah · Al-Qur'an");
+    views.setTextViewText(R.id.widget_quran_header, "Ayo Hijrah · Al-Qur'an");
     views.setTextViewText(
         R.id.widget_quran_surah,
         "QS. " + last.surahName + " · Semua Ayat");
@@ -58,7 +58,7 @@ public class QuranWidgetProvider extends AppWidgetProvider {
 
     views.setTextViewText(
         R.id.widget_quran_footer,
-        "Luthfi Hijrah · Surah " + last.surahNumber + "/114");
+        "Ayo Hijrah · Surah " + last.surahNumber + "/114");
 
     PendingIntent launchPi = IslamicWidgetHelper.createLaunchAppIntent(context, 4601);
     views.setOnClickPendingIntent(R.id.widget_quran_root, launchPi);

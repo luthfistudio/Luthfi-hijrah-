@@ -3,29 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Luthfi Hijrah — Sahabat Ibadah &amp; Al-Qur'an Modern</title>
-    <meta name="description" content="Aplikasi web dan PWA islami modern dengan jadwal sholat &amp; adzan beduk otomatis, arah kiblat, Al-Qur'an 114 surah, belajar mengaji, ribuan hadits dan doa harian." />
-    <meta property="og:title" content="Luthfi Hijrah — Sahabat Ibadah &amp; Al-Qur'an Modern" />
-    <meta property="og:description" content="Aplikasi web dan PWA islami modern dengan jadwal sholat &amp; adzan beduk otomatis, arah kiblat, Al-Qur'an 114 surah, belajar mengaji, ribuan hadits dan doa harian." />
+    <title>Ayo Hijrah — Sahabat Ibadah &amp; Al-Qur'an Modern</title>
+    <meta name="description" content="Aplikasi web dan PWA islami modern dengan jadwal sholat &amp; adzan beduk otomatis, arah kiblat, Al-Qur'an 114 surah, belajar mengaji &amp; Pegon, ribuan hadits dan doa harian." />
+    <meta property="og:title" content="Ayo Hijrah — Sahabat Ibadah &amp; Al-Qur'an Modern" />
+    <meta property="og:description" content="Aplikasi web dan PWA islami modern dengan jadwal sholat &amp; adzan beduk otomatis, arah kiblat, Al-Qur'an 114 surah, belajar mengaji &amp; Pegon, ribuan hadits dan doa harian." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#044E3B" />
+    <meta name="theme-color" content="#073622" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="LuthfiHijrah" />
+    <meta name="apple-mobile-web-app-title" content="Ayo Hijrah" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" href="/ayo-hijrah-logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cormorant+Garamond:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Merriweather:wght@400;700&family=Nunito:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet" />
   </head>
   <body class="bg-[#044E3B] text-[#10211B] antialiased selection:bg-emerald-900 selection:text-amber-200">
     <div id="root">
-      <div id="lh-boot-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#044E3B;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
+      <div id="lh-boot-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#073622;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
         <div id="lh-boot-card" style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.75);display:flex;flex-direction:column;align-items:center;">
-          <img id="lh-boot-logo" alt="" style="display:none;width:64px;height:64px;border-radius:9999px;object-fit:cover;border:1px solid rgba(251,191,36,0.6);margin-bottom:14px;background:#033A2C;" />
-          <div id="lh-boot-name" style="font-size:20px;font-weight:700;letter-spacing:0.12em;color:#FDE68A;text-transform:uppercase;">LUTHFI HIJRAH</div>
+          <img id="lh-boot-logo" src="/ayo-hijrah-logo.png" alt="Logo Ayo Hijrah" style="display:block;width:84px;height:84px;border-radius:9999px;object-fit:cover;margin-bottom:14px;background:#073622;" />
+          <div id="lh-boot-name" style="font-size:20px;font-weight:700;letter-spacing:0.12em;color:#FDE68A;text-transform:uppercase;">AYO HIJRAH</div>
           <div id="lh-boot-status" style="margin-top:8px;font-size:13px;color:#D1FAE5;">Menyiapkan ruang ibadah...</div>
         </div>
       </div>
@@ -33,13 +33,14 @@
     <script>
       (function () {
         window.__lhLastError = '';
-        var cachedBootName = 'Luthfi Hijrah';
+        var cachedBootName = 'Ayo Hijrah';
         try {
           var rawCfg = localStorage.getItem('luthfi_hijrah_global_config');
           if (rawCfg) {
             var parsedCfg = JSON.parse(rawCfg);
             if (parsedCfg && typeof parsedCfg.appName === 'string' && parsedCfg.appName.trim()) {
-              cachedBootName = parsedCfg.appName.trim().slice(0, 60);
+              var rawBootName = parsedCfg.appName.trim().slice(0, 60);
+              cachedBootName = /^luthfi\s+hijrah$/i.test(rawBootName) ? 'Ayo Hijrah' : rawBootName;
               var nameEl = document.getElementById('lh-boot-name');
               if (nameEl) nameEl.textContent = cachedBootName;
               document.title = cachedBootName + " — Sahabat Ibadah & Al-Qur'an Modern";

@@ -91,7 +91,7 @@ export async function fetchApkReleaseInfo(forceRefresh = false): Promise<ApkRele
   return cachedReleasePromise;
 }
 
-export function triggerDirectApkDownload(url: string, fileName = 'Luthfi-Hijrah-Android.apk'): void {
+export function triggerDirectApkDownload(url: string, fileName = 'Ayo-Hijrah-Android.apk'): void {
   if (typeof document === 'undefined') return;
   const link = document.createElement('a');
   link.href = url;
@@ -208,7 +208,7 @@ export function usePWAInstall() {
     }
     triggerDirectApkDownload(
       apkRelease.downloadUrl,
-      apkRelease.fileName || 'Luthfi-Hijrah-Android.apk',
+      apkRelease.fileName || 'Ayo-Hijrah-Android.apk',
     );
     markApkDownloaded();
     return true;
