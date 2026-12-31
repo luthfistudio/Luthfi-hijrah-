@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BookOpenText,
   Check,
   CheckCircle2,
   Circle,
@@ -13,22 +14,32 @@ import {
 } from 'lucide-react';
 import {
   PEGON_BASE_MAPPINGS,
+  PEGON_GUNDUL_ABBREVIATIONS,
+  PEGON_GUNDUL_DRILL_GROUPS,
+  PEGON_GUNDUL_RULES,
+  PEGON_GUNDUL_TWINS,
   PEGON_READING_LEVELS,
   PEGON_SPECIAL_LETTERS,
   PEGON_VOWEL_RULES,
-  transliterateLatinToPegon,
+  transliterateLatinToPegonMode,
+  type PegonConverterMode,
   type PegonReadingItem,
 } from '../data/pegonData';
 import { speakArabicLesson } from '../lib/audioEngine';
 import { AudioActionButtons } from './AudioActionButtons';
 
-type PegonView = 'huruf' | 'baca' | 'kuis' | 'konverter';
+type PegonView = 'huruf' | 'gundul' | 'baca' | 'kuis' | 'konverter';
 
 const PEGON_DONE_KEY = 'luthfi_hijrah_pegon_done';
 
 const ALL_PEGON_ITEMS: PegonReadingItem[] = PEGON_READING_LEVELS.flatMap((lvl) => lvl.items);
+const ALL_GUNDUL_DRILLS = PEGON_GUNDUL_DRILL_GROUPS.flatMap((grp) => grp.items);
 
-function pickQuizChoices(correct: PegonReadingItem, pool: PegonReadingItem[], seed: number): PegonReadingItem[] {
+function pickQuizChoices(
+  correct: PegonReadingItem,
+  pool: PegonReadingItem[],
+  seed: number,
+): PegonReadingItem[] {
   const distractors = pool.filter((item) => item.id !== correct.id);
   const rotated = distractors.map((item, idx) => ({
     item,
@@ -50,7 +61,10 @@ export const PegonLearningSection: React.FC = () => {
   const [showHarakat, setShowHarakat] = useState<boolean>(true);
   const [showLatin, setShowLatin] = useState<boolean>(true);
   const [activeLevel, setActiveLevel] = useState<number>(1);
+  const [activeGundulGroup, setActiveGundulGroup] = useState<string>(PEGON_GUNDUL_DRILL_GROUPS[0].id);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [peekHarakatIds, setPeekHarakatIds] = useState<Record<string, boolean>>({});
+  const [revealedTwinIds, setRevealedTwinIds] = useState<Record<string, boolean>>({});
   const [doneItems, setDoneItems] = useState<Record<string, boolean>>(() => {
     try {
       const saved = localStorage.getItem(PEGON_DONE_KEY);
@@ -68,8 +82,8 @@ export const PegonLearningSection: React.FC = () => {
   const [quizFinished, setQuizFinished] = useState<boolean>(false);
 
   // Converter state
-  const [latinInput, setLatinInput] = useState<string>('ngaji bareng');
-  const [converterSaksi, setConverterSaksi] = useState<boolean>(false);
+  const [latinInput, setLatinInput] = useState<string>('ngaji bareng guru');
+  const [converterMode, setConverterMode] = useState<PegonConverterMode>('gundul-murni');
   const [copiedPegon, setCopiedPegon] = useState<boolean>(false);
 
   const quizLength = 8;
@@ -93,13 +107,29 @@ export const PegonLearningSection: React.FC = () => {
   const currentLevelData =
     PEGON_READING_LEVELS.find((lvl) => lvl.level === activeLevel) || PEGON_READING_LEVELS[0];
 
-  const totalItems = ALL_PEGON_ITEMS.length;
-  const completedItems = ALL_PEGON_ITEMS.filter((item) => doneItems[item.id]).length;
+  const currentGundulGroupData =
+    PEGON_GUNDUL_DRILL_GROUPS.find((grp) => grp.id === activeGundulGroup) ||
+    PEGON_GUNDUL_DRILL_GROUPS[0];
+
+  const totalItems = ALL_PEGON_ITEMS.length + ALL_GUNDUL_DRILLS.length;
+  const completedItems =
+    ALL_PEGON_ITEMS.filter((item) => doneItems[item.id]).length +
+    ALL_GUNDUL_DRILLS.filter((item) => doneItems[item.id]).length;
 
   const pegonOutput = useMemo(
-    () => transliterateLatinToPegon(latinInput, converterSaksi),
-    [latinInput, converterSaksi],
+    () => transliterateLatinToPegonMode(latinInput, converterMode),
+    [latinInput, converterMode],
   );
+
+  const previewModes = useMemo(() => {
+    const trimmed = latinInput.trim();
+    if (!trimmed) return null;
+    return {
+      'gundul-murni': transliterateLatinToPegonMode(trimmed, 'gundul-murni'),
+      gundul: transliterateLatinToPegonMode(trimmed, 'gundul'),
+      berharakat: transliterateLatinToPegonMode(trimmed, 'berharakat'),
+    };
+  }, [latinInput]);
 
   const toggleItemDone = (id: string) => {
     setDoneItems((prev) => {
@@ -115,6 +145,14 @@ export const PegonLearningSection: React.FC = () => {
 
   const toggleRevealItem = (id: string) => {
     setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const togglePeekHarakat = (id: string) => {
+    setPeekHarakatIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleRevealTwin = (id: string) => {
+    setRevealedTwinIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleSelectQuizAnswer = (choiceId: string) => {
@@ -161,15 +199,16 @@ export const PegonLearningSection: React.FC = () => {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold text-amber-700">
-              Arab Pegon · Progres Baca {completedItems}/{totalItems} Kata &amp; Kalimat
+              Arab Pegon &amp; Huruf Gundul · Progres Baca {completedItems}/{totalItems} Materi
             </p>
             <h3 className="mt-1 font-display text-2xl font-bold text-emerald-950">
-              Belajar Huruf &amp; Membaca Pegon
+              Belajar Huruf, Pegon &amp; Gundul
             </h3>
             <p className="mt-1 text-sm text-emerald-900/75 max-w-2xl">
-              Pegon adalah aksara Arab yang disesuaikan untuk menulis bahasa Indonesia dan Jawa di
-              pesantren. Pelajari 5 huruf khususnya, aturan vokal saksi, lalu latih membaca versi
-              berharakat hingga gundul — semua bisa dipelajari offline.
+              Pegon adalah aksara Arab untuk menulis bahasa Indonesia dan Jawa di pesantren. Kuasai
+              5 huruf khusus, aturan vokal saksi, hingga mahir membaca{' '}
+              <strong className="text-emerald-950">huruf gundul tanpa harakat</strong> &amp; makna
+              gandul kitab — semua bisa dipelajari offline.
             </p>
           </div>
 
@@ -177,6 +216,7 @@ export const PegonLearningSection: React.FC = () => {
             {(
               [
                 { id: 'huruf', label: 'Huruf & Vokal' },
+                { id: 'gundul', label: 'Huruf Gundul' },
                 { id: 'baca', label: 'Latihan Baca' },
                 { id: 'kuis', label: 'Kuis Baca' },
                 { id: 'konverter', label: 'Latin → Pegon' },
@@ -199,7 +239,7 @@ export const PegonLearningSection: React.FC = () => {
         </div>
 
         {/* Global Harakat / Gundul toggle for huruf, baca, kuis */}
-        {view !== 'konverter' && (
+        {view !== 'konverter' && view !== 'gundul' && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
@@ -228,6 +268,15 @@ export const PegonLearningSection: React.FC = () => {
                 <span>{showLatin ? 'Bacaan Latin: Tampil' : 'Bacaan Latin: Disembunyikan'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setView('gundul')}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors cursor-pointer"
+            >
+              <BookOpenText className="h-3.5 w-3.5 text-amber-700" />
+              <span>Buka Modul Huruf Gundul →</span>
+            </button>
           </div>
         )}
       </div>
@@ -417,7 +466,388 @@ export const PegonLearningSection: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 2: LATIHAN BACA BERTAHAP */}
+      {/* VIEW 2: BELAJAR KHUSUS HURUF GUNDUL */}
+      {view === 'gundul' && (
+        <div className="space-y-6">
+          {/* 3-Form Comparison Banner */}
+          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-4">
+            <div>
+              <p className="text-xs font-semibold text-amber-700">
+                Kenali 3 Tingkatan Tulisan Pegon
+              </p>
+              <h4 className="mt-0.5 font-display text-2xl font-bold text-emerald-950">
+                Dari Berharakat Menuju Huruf Gundul
+              </h4>
+              <p className="mt-1 text-sm text-emerald-900/75">
+                Bandingkan bagaimana kata <strong className="text-emerald-950">bener</strong> &amp;{' '}
+                <strong className="text-emerald-950">ngerti</strong> berubah saat harakat dan huruf
+                saksinya dilepas satu per satu.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-emerald-900/10 bg-[#FBF9F2] p-4 text-center space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-900/70">
+                  1. Berharakat (Pemula)
+                </p>
+                <p className="font-arabic text-3xl leading-[2.2] text-emerald-950" dir="rtl">
+                  بٓنٓرْ · ڠٓرْتِي
+                </p>
+                <p className="text-xs text-emerald-900/70">
+                  Semua tanda vokal dan sukun ditulis lengkap.
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-400/50 bg-amber-50/70 p-4 text-center space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                  2. Gundul Kitab (Saksi)
+                </p>
+                <p className="font-arabic text-3xl leading-[2.2] text-emerald-950" dir="rtl">
+                  بنر · ڠرتي
+                </p>
+                <p className="text-xs text-emerald-900/75">
+                  Tanpa harakat, hanya mengandalkan saksi ا / ي / و seperlunya.
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#044E3B]/30 bg-emerald-50/60 p-4 text-center space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#044E3B]">
+                  3. Gundul Polos (Mahir)
+                </p>
+                <p className="font-arabic text-3xl leading-[2.2] text-emerald-950" dir="rtl">
+                  بنر · ڠرت
+                </p>
+                <p className="text-xs text-emerald-900/75">
+                  Rangka konsonan murni — dibaca dari kebiasaan &amp; konteks kalimat.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 6 Kunci Membaca Huruf Gundul */}
+          <div className="space-y-3">
+            <div>
+              <h4 className="font-display text-xl font-bold text-emerald-950">
+                6 Kunci Cepat Membaca Huruf Gundul
+              </h4>
+              <p className="text-sm text-emerald-900/70">
+                Prinsip dasar yang dipakai santri saat membaca catatan Pegon gundul maupun kitab
+                kuning tanpa harakat.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {PEGON_GUNDUL_RULES.map((rule) => (
+                <article
+                  key={rule.id}
+                  className="rounded-2xl border border-emerald-900/10 bg-white p-5 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#044E3B] text-xs font-bold text-amber-100">
+                          {rule.number}
+                        </span>
+                        <h5 className="font-display text-lg font-bold text-emerald-950 leading-snug">
+                          {rule.title}
+                        </h5>
+                      </div>
+                    </div>
+                    <p className="text-xs text-emerald-900/80 leading-relaxed">{rule.summary}</p>
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-900/10 bg-[#FBF9F2] px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#044E3B]">{rule.exampleLatin}</p>
+                      <p className="text-[11px] text-emerald-900/65 mt-0.5 leading-snug">
+                        {rule.tip}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-arabic text-2xl leading-[1.8] text-emerald-950" dir="rtl">
+                        {rule.exampleGundul}
+                      </p>
+                      <p className="font-arabic text-xs leading-[1.5] text-amber-800/85" dir="rtl">
+                        ({rule.exampleHarakat})
+                      </p>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+
+          {/* Interactive Twin Homographs (Kata Kembar Huruf Gundul) */}
+          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-4">
+            <div>
+              <h4 className="font-display text-xl font-bold text-emerald-950">
+                Latihan Konteks: Kata Kembar Huruf Gundul
+              </h4>
+              <p className="mt-0.5 text-sm text-emerald-900/70">
+                Satu ejaan gundul di bawah ini bisa dibaca{' '}
+                <strong className="text-emerald-950">dua bunyi berbeda</strong>. Tebak dulu lalu
+                ketuk untuk membuka kedua artinya!
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {PEGON_GUNDUL_TWINS.map((twin) => {
+                const open = Boolean(revealedTwinIds[twin.id]);
+                return (
+                  <article
+                    key={twin.id}
+                    className="rounded-2xl border border-emerald-900/10 bg-[#FBF9F2] p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="text-center rounded-xl bg-white border border-emerald-900/10 py-3 px-4">
+                      <p className="font-arabic text-4xl leading-[2] text-[#044E3B]" dir="rtl">
+                        {twin.gundul}
+                      </p>
+                    </div>
+
+                    {open ? (
+                      <div className="space-y-2 text-xs">
+                        <div className="rounded-lg bg-white border border-emerald-900/10 p-2.5">
+                          <p className="font-bold text-[#044E3B]">
+                            1. {twin.readingA.latin}{' '}
+                            <span className="font-normal text-emerald-900/60">
+                              — {twin.readingA.meaning}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-amber-800 mt-0.5 italic">
+                            “{twin.readingA.contextExample}”
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-white border border-emerald-900/10 p-2.5">
+                          <p className="font-bold text-[#044E3B]">
+                            2. {twin.readingB.latin}{' '}
+                            <span className="font-normal text-emerald-900/60">
+                              — {twin.readingB.meaning}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-amber-800 mt-0.5 italic">
+                            “{twin.readingB.contextExample}”
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speakArabicLesson(
+                                '',
+                                `${twin.readingA.latin}, atau ${twin.readingB.latin}.`,
+                                `pegon-twin-${twin.id}`,
+                                `${twin.readingA.latin} / ${twin.readingB.latin}`,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#044E3B] px-2.5 py-1.5 text-[11px] font-semibold text-amber-100 hover:bg-emerald-900 cursor-pointer"
+                          >
+                            <Volume2 className="h-3 w-3" />
+                            <span>Dengar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealTwin(twin.id)}
+                            className="text-[11px] font-semibold text-emerald-900/65 hover:text-emerald-950 cursor-pointer"
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleRevealTwin(twin.id)}
+                        className="min-h-[38px] w-full rounded-xl border border-dashed border-amber-500/70 bg-amber-50/70 px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors cursor-pointer"
+                      >
+                        Buka 2 Cara Baca
+                      </button>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Interactive Gundul Reading Drills */}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {PEGON_GUNDUL_DRILL_GROUPS.map((grp, idx) => {
+                const grpDone = grp.items.filter((i) => doneItems[i.id]).length;
+                const active = grp.id === activeGundulGroup;
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    onClick={() => setActiveGundulGroup(grp.id)}
+                    className={`rounded-xl px-4 py-3 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                        : 'border border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <p className="text-xs font-bold">
+                      Tahap {idx + 1}: {idx === 0 ? 'Gundul Polos' : idx === 1 ? 'Pegon Pesantren' : 'Kalimat Kitab'}
+                    </p>
+                    <p
+                      className={`mt-0.5 text-[10px] font-mono ${
+                        active ? 'text-amber-200/85' : 'text-emerald-900/60'
+                      }`}
+                    >
+                      {grpDone}/{grp.items.length} Dikuasai
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-4">
+              <div>
+                <h4 className="font-display text-2xl font-bold text-emerald-950">
+                  {currentGundulGroupData.title}
+                </h4>
+                <p className="mt-1 text-sm text-emerald-900/75">
+                  {currentGundulGroupData.subtitle}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {currentGundulGroupData.items.map((item) => {
+                  const isDone = Boolean(doneItems[item.id]);
+                  const isRevealed = Boolean(revealedIds[item.id]);
+                  const isPeeking = Boolean(peekHarakatIds[item.id]);
+
+                  return (
+                    <article
+                      key={item.id}
+                      className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                        isDone
+                          ? 'border-emerald-600/30 bg-emerald-50/40'
+                          : 'border-emerald-900/10 bg-[#FBF9F2]/60'
+                      }`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-amber-800">
+                            {isPeeking ? 'Bantuan Harakat' : 'Huruf Gundul'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => togglePeekHarakat(item.id)}
+                              className="min-h-[30px] rounded-lg border border-amber-400/60 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-950 hover:bg-amber-100 cursor-pointer"
+                            >
+                              {isPeeking ? 'Tutup Harakat' : 'Intip Harakat'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleItemDone(item.id)}
+                              className={`min-h-[30px] inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                                isDone
+                                  ? 'bg-[#044E3B] text-amber-100'
+                                  : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {isDone ? (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              ) : (
+                                <Circle className="h-3.5 w-3.5" />
+                              )}
+                              <span>{isDone ? 'Bisa' : 'Tandai'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl bg-white border border-emerald-900/10 px-4 py-4 text-center space-y-1">
+                          <p
+                            className="font-arabic text-3xl sm:text-4xl leading-[2.4] text-emerald-950"
+                            dir="rtl"
+                          >
+                            {isPeeking ? item.harakat : item.gundul}
+                          </p>
+                          <p className="text-[11px] font-mono text-emerald-900/55">
+                            Rangka: {item.skeletonHint}
+                          </p>
+                        </div>
+
+                        {isRevealed ? (
+                          <div className="space-y-1">
+                            <p className="text-base font-bold text-[#044E3B]">{item.latin}</p>
+                            <p className="text-xs text-emerald-900/80">{item.meaning}</p>
+                            <p className="text-[11px] text-amber-800/90 pt-0.5">{item.tip}</p>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealItem(item.id)}
+                            className="min-h-[38px] w-full rounded-xl border border-dashed border-amber-500/70 bg-amber-50/70 px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-amber-100 transition-colors cursor-pointer"
+                          >
+                            Coba baca gundul dulu, ketuk untuk lihat jawaban
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <AudioActionButtons
+                          id={`pegon-gd-${item.id}`}
+                          title={item.latin}
+                          arabic=""
+                          latin={item.latin}
+                          meaning={item.meaning}
+                          arabicLabel="Putar Bacaan"
+                          meaningLabel="Putar Artinya"
+                          bothLabel="Bacaan & Arti"
+                          compact
+                        />
+                        {isRevealed && (
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealItem(item.id)}
+                            className="text-[11px] font-semibold text-emerald-900/65 hover:text-emerald-950 cursor-pointer"
+                          >
+                            Sembunyikan
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Singkatan Makna Gandul Pesantren */}
+          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 space-y-3">
+            <div>
+              <h4 className="font-display text-lg font-bold text-emerald-950">
+                Kode Singkatan Makna Gandul (Kitab Kuning &amp; Pegon)
+              </h4>
+              <p className="text-xs text-emerald-900/70">
+                Huruf kecil gundul yang sering ditulis miring di bawah teks Arab untuk menandai
+                posisi kata dalam bahasa Jawa/pesantren.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {PEGON_GUNDUL_ABBREVIATIONS.map((abbr) => (
+                <div
+                  key={abbr.symbol}
+                  className="rounded-xl border border-emerald-900/10 bg-[#FBF9F2] p-3 text-center space-y-0.5"
+                >
+                  <p className="font-arabic text-3xl leading-[1.7] text-[#044E3B]" dir="rtl">
+                    {abbr.symbol}
+                  </p>
+                  <p className="text-xs font-bold text-emerald-950">
+                    {abbr.latin}{' '}
+                    <span className="font-arabic font-normal text-amber-800" dir="rtl">
+                      ({abbr.pegon})
+                    </span>
+                  </p>
+                  <p className="text-[10.5px] text-emerald-900/65 leading-snug">{abbr.meaning}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 3: LATIHAN BACA BERTAHAP */}
       {view === 'baca' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -460,6 +890,8 @@ export const PegonLearningSection: React.FC = () => {
               {currentLevelData.items.map((item) => {
                 const isDone = Boolean(doneItems[item.id]);
                 const isRevealed = showLatin || Boolean(revealedIds[item.id]);
+                const isPeeking = Boolean(peekHarakatIds[item.id]);
+                const displayText = showHarakat || isPeeking ? item.harakat : item.gundul;
                 return (
                   <article
                     key={item.id}
@@ -472,24 +904,39 @@ export const PegonLearningSection: React.FC = () => {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-amber-800">
-                          {showHarakat ? 'Pegon Berharakat' : 'Pegon Gundul'}
+                          {showHarakat
+                            ? 'Pegon Berharakat'
+                            : isPeeking
+                              ? 'Bantuan Harakat'
+                              : 'Pegon Gundul'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleItemDone(item.id)}
-                          className={`min-h-[32px] inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                            isDone
-                              ? 'bg-[#044E3B] text-amber-100'
-                              : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
-                          }`}
-                        >
-                          {isDone ? (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          ) : (
-                            <Circle className="h-3.5 w-3.5" />
+                        <div className="flex items-center gap-1.5">
+                          {!showHarakat && (
+                            <button
+                              type="button"
+                              onClick={() => togglePeekHarakat(item.id)}
+                              className="min-h-[32px] rounded-lg border border-amber-400/60 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-950 hover:bg-amber-100 cursor-pointer"
+                            >
+                              {isPeeking ? 'Gundul' : 'Intip Harakat'}
+                            </button>
                           )}
-                          <span>{isDone ? 'Sudah Bisa' : 'Tandai Bisa'}</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleItemDone(item.id)}
+                            className={`min-h-[32px] inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                              isDone
+                                ? 'bg-[#044E3B] text-amber-100'
+                                : 'border border-emerald-900/15 bg-white text-emerald-900 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : (
+                              <Circle className="h-3.5 w-3.5" />
+                            )}
+                            <span>{isDone ? 'Sudah Bisa' : 'Tandai Bisa'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       <div className="rounded-xl bg-white border border-emerald-900/10 px-4 py-4 text-center">
@@ -497,7 +944,7 @@ export const PegonLearningSection: React.FC = () => {
                           className="font-arabic text-3xl sm:text-4xl leading-[2.4] text-emerald-950"
                           dir="rtl"
                         >
-                          {showHarakat ? item.harakat : item.gundul}
+                          {displayText}
                         </p>
                       </div>
 
@@ -550,7 +997,7 @@ export const PegonLearningSection: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 3: KUIS BACA PEGON */}
+      {/* VIEW 4: KUIS BACA PEGON */}
       {view === 'kuis' && (
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-5">
           {quizFinished ? (
@@ -568,7 +1015,7 @@ export const PegonLearningSection: React.FC = () => {
                     ? 'Luar biasa! Mata kamu sudah sangat terbiasa membaca huruf Pegon.'
                     : quizScore >= 5
                       ? 'Bagus! Coba ulangi sekali lagi atau aktifkan mode Pegon Gundul untuk tantangan lebih seru.'
-                      : 'Terus berlatih pelan-pelan di tab Huruf & Vokal lalu ulangi kuis ini.'}
+                      : 'Terus berlatih pelan-pelan di tab Huruf & Vokal atau Huruf Gundul lalu ulangi kuis ini.'}
                 </p>
               </div>
               <button
@@ -585,7 +1032,8 @@ export const PegonLearningSection: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-amber-700">
-                    Soal {quizIndex + 1} dari {quizLength} · {showHarakat ? 'Berharakat' : 'Pegon Gundul'}
+                    Soal {quizIndex + 1} dari {quizLength} ·{' '}
+                    {showHarakat ? 'Berharakat' : 'Pegon Gundul'}
                   </p>
                   <h4 className="font-display text-xl font-bold text-emerald-950">
                     Bagaimana cara membaca tulisan Pegon ini?
@@ -676,16 +1124,18 @@ export const PegonLearningSection: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 4: KONVERTER SEDERHANA LATIN -> PEGON */}
+      {/* VIEW 5: KONVERTER SEDERHANA LATIN -> PEGON & GUNDUL */}
       {view === 'konverter' && (
         <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 sm:p-6 space-y-5">
           <div>
             <h4 className="font-display text-2xl font-bold text-emerald-950">
-              Latihan Ubah Tulisan Latin ke Pegon
+              Latihan Ubah Tulisan Latin ke Pegon &amp; Gundul
             </h4>
             <p className="mt-1 text-sm text-emerald-900/75">
-              Ketik kata bahasa Indonesia atau Jawa sederhana untuk melihat perkiraan penulisan
-              Pegonnya secara langsung di perangkatmu.
+              Ketik kata bahasa Indonesia atau Jawa sederhana untuk langsung membandingkan bentuk{' '}
+              <strong className="text-emerald-950">Gundul Murni</strong>,{' '}
+              <strong className="text-emerald-950">Gundul Saksi</strong>, dan{' '}
+              <strong className="text-emerald-950">Berharakat</strong> di perangkatmu.
             </p>
           </div>
 
@@ -703,7 +1153,7 @@ export const PegonLearningSection: React.FC = () => {
             />
 
             <div className="flex flex-wrap items-center gap-2">
-              {['ngaji bareng', 'pagi cerah', 'bapak ibu', 'utawi iku', 'nyata paham'].map(
+              {['ngaji bareng guru', 'sabar bakal slamet', 'pagi cerah', 'bapak ibu', 'utawi iku'].map(
                 (sample) => (
                   <button
                     key={sample}
@@ -715,21 +1165,40 @@ export const PegonLearningSection: React.FC = () => {
                   </button>
                 ),
               )}
-              <button
-                type="button"
-                onClick={() => setConverterSaksi((v) => !v)}
-                className={`min-h-[32px] rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer ${
-                  converterSaksi
-                    ? 'border-[#044E3B] bg-[#044E3B] text-amber-100'
-                    : 'border-amber-400/50 bg-amber-50 text-emerald-950'
-                }`}
-              >
-                {converterSaksi ? 'Tanda Vokal: Aktif' : 'Tanda Vokal: Gundul'}
-              </button>
+            </div>
+
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-emerald-950/5 p-1">
+              {(
+                [
+                  { id: 'gundul-murni', label: 'Gundul Murni' },
+                  { id: 'gundul', label: 'Gundul (Saksi ا/ي/و)' },
+                  { id: 'berharakat', label: 'Berharakat' },
+                ] as const
+              ).map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setConverterMode(mode.id)}
+                  className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    converterMode === mode.id
+                      ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                      : 'text-emerald-900/75 hover:text-emerald-950'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="rounded-2xl border border-emerald-900/10 bg-[#FBF9F2] px-5 py-7 text-center space-y-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+              {converterMode === 'gundul-murni'
+                ? 'Hasil Gundul Murni (Tanpa Harakat & Vokal Dalam)'
+                : converterMode === 'gundul'
+                  ? 'Hasil Gundul Kitab (Tanpa Harakat, Dengan Saksi ا/ي/و)'
+                  : 'Hasil Pegon Berharakat'}
+            </p>
             <p
               className="font-arabic text-4xl sm:text-5xl leading-[2.4] text-emerald-950 min-h-[72px] break-words"
               dir="rtl"
@@ -769,10 +1238,44 @@ export const PegonLearningSection: React.FC = () => {
             </div>
           </div>
 
+          {previewModes && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {(
+                [
+                  { id: 'gundul-murni', label: 'Gundul Murni' },
+                  { id: 'gundul', label: 'Gundul Saksi' },
+                  { id: 'berharakat', label: 'Berharakat' },
+                ] as const
+              ).map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => setConverterMode(entry.id)}
+                  className={`rounded-xl border px-3.5 py-2.5 text-center transition-colors cursor-pointer ${
+                    converterMode === entry.id
+                      ? 'border-[#044E3B] bg-emerald-50/70'
+                      : 'border-emerald-900/10 bg-white hover:bg-[#FBF9F2]'
+                  }`}
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-900/60">
+                    {entry.label}
+                  </p>
+                  <p
+                    className="mt-1 font-arabic text-2xl leading-[1.9] text-emerald-950 break-words"
+                    dir="rtl"
+                  >
+                    {previewModes[entry.id]}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+
           <p className="text-xs text-emerald-900/65 leading-relaxed">
             Catatan: Pengubah ini memakai aturan dasar huruf khusus (c→چ, ng→ڠ, g→ڮ, ny→ڽ, p→ڤ) dan
-            saksi vokal (a→ا, i/e→ي, u/o→و). Untuk kata serapan Arab (seperti salat, ikhlas, sabar),
-            ejaan kitab pesantren biasanya tetap mengikuti tulisan Arab aslinya.
+            pilihan gundul murni / saksi vokal (a→ا, i/e→ي, u/o→و). Untuk kata serapan Arab (seperti
+            salat, ikhlas, sabar), ejaan kitab pesantren biasanya tetap mengikuti tulisan Arab
+            aslinya.
           </p>
         </div>
       )}
