@@ -1,11 +1,14 @@
 package com.luthfihijrah.app.widgets;
 
+import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import com.getcapacitor.JSObject;
@@ -30,6 +33,77 @@ public class NativeTtsPlugin extends Plugin {
 
   private PluginCall activeCall;
   private Runnable activeTimeout;
+  private PowerManager.WakeLock wakeLock;
+  private AudioManager audioManager;
+  private AudioFocusRequest audioFocusRequest;
+  private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
+    // Keep speaking even on transient focus changes so playback stays reliable
+  };
+
+  private void acquirePlaybackResources() {
+    try {
+      Context ctx = getContext() != null ? getContext().getApplicationContext() : null;
+      if (ctx == null) return;
+
+      if (wakeLock == null) {
+        PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LuthfiHijrah:NativeTtsWakeLock");
+          wakeLock.setReferenceCounted(false);
+        }
+      }
+      if (wakeLock != null && !wakeLock.isHeld()) {
+        wakeLock.acquire(180000L);
+      }
+
+      if (audioManager == null) {
+        audioManager = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+      }
+      if (audioManager != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          if (audioFocusRequest == null) {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener(focusChangeListener)
+                .setAcceptsDelayedFocusGain(false)
+                .build();
+          }
+          audioManager.requestAudioFocus(audioFocusRequest);
+        } else {
+          audioManager.requestAudioFocus(
+              focusChangeListener,
+              AudioManager.STREAM_MUSIC,
+              AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+        }
+      }
+    } catch (Throwable ignored) {
+    }
+  }
+
+  private void releasePlaybackResources() {
+    try {
+      if (audioManager != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          if (audioFocusRequest != null) {
+            audioManager.abandonAudioFocusRequest(audioFocusRequest);
+          }
+        } else {
+          audioManager.abandonAudioFocus(focusChangeListener);
+        }
+      }
+    } catch (Throwable ignored) {
+    }
+    try {
+      if (wakeLock != null && wakeLock.isHeld()) {
+        wakeLock.release();
+      }
+    } catch (Throwable ignored) {
+    }
+  }
 
   private void ensureTtsInitialized(final Runnable callback) {
     mainHandler.post(() -> {
@@ -113,6 +187,7 @@ public class NativeTtsPlugin extends Plugin {
     mainHandler.post(() -> {
       if (token != sessionSeq) return;
       clearActiveTimeout();
+      releasePlaybackResources();
       PluginCall call = activeCall;
       activeCall = null;
       resolveCall(call, ok, reason);
@@ -122,6 +197,7 @@ public class NativeTtsPlugin extends Plugin {
   private void cancelActiveCall(String reason) {
     sessionSeq++;
     clearActiveTimeout();
+    releasePlaybackResources();
     PluginCall previous = activeCall;
     activeCall = null;
     resolveCall(previous, false, reason);
@@ -288,6 +364,7 @@ public class NativeTtsPlugin extends Plugin {
           activeTimeout = () -> finishActiveCall(myToken, true, "timeout_completed");
           mainHandler.postDelayed(activeTimeout, maxDurationMs);
 
+          acquirePlaybackResources();
           int speakResult = tts.speak(speakText, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
           if (speakResult != TextToSpeech.SUCCESS) {
             finishActiveCall(myToken, false, "speak_failed");
@@ -319,6 +396,7 @@ public class NativeTtsPlugin extends Plugin {
     mainHandler.removeCallbacksAndMessages(null);
     cancelActiveCall("destroyed");
     pendingInitCallbacks.clear();
+    releasePlaybackResources();
     releaseTtsEngine();
     super.handleOnDestroy();
   }

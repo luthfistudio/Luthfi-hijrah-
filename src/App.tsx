@@ -17,6 +17,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { AppBrandLogo } from './components/AppBrandLogo';
 import { AuthGate } from './components/AuthGate';
 import { AuthModal } from './components/AuthModal';
 import { DonationPanel } from './components/DonationPanel';
@@ -735,7 +736,13 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#022C22] flex items-center justify-center px-6 text-amber-100">
-        <div className="text-center space-y-3">
+        <div className="flex flex-col items-center text-center space-y-3">
+          <AppBrandLogo
+            logoUrl={config.appLogoUrl}
+            appName={config.appName}
+            size="lg"
+            shape="circle"
+          />
           <p className="font-display text-3xl font-bold">{config.appName}</p>
           <p className="text-xs text-emerald-100/75">Memeriksa sesi akun...</p>
         </div>
@@ -770,16 +777,22 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-emerald-900/10 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <RunningTextBar onClick={() => setSection('donasi')} />
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          {/* Zone 1: Brand Wordmark */}
+          {/* Zone 1: Brand Logo & Wordmark */}
           <button
             type="button"
             onClick={() => {
               setSection('sholat');
               setBerandaView('utama');
             }}
-            className="font-display text-xl sm:text-2xl font-bold tracking-wide text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 font-display text-xl sm:text-2xl font-bold tracking-wide text-emerald-950 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {config.appName}
+            <AppBrandLogo
+              logoUrl={config.appLogoUrl}
+              appName={config.appName}
+              size="sm"
+              shape="circle"
+            />
+            <span>{config.appName}</span>
           </button>
 
           {/* Zone 2: 6 concise single-line nav links */}

@@ -19,18 +19,16 @@ import {
   ScrollText,
   Smartphone,
   Type,
-  Volume2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { CityOption } from '../data/cities';
 import { QURAN_SURAHS } from '../data/quranMeta';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { toQuranicSukun } from '../lib/arabicFormat';
-import { speakArabicLesson } from '../lib/audioEngine';
 import {
-  speakIndonesianMeaningAudio,
   stopIndonesianMeaningAudio,
 } from '../lib/meaningAudio';
+import { AudioActionButtons } from './AudioActionButtons';
 import {
   getDailyInspirationBundle,
   getLocalDateKey,
@@ -188,7 +186,6 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   const [widgetAyahsLoading, setWidgetAyahsLoading] = useState(false);
   const [widgetAyahsError, setWidgetAyahsError] = useState('');
   const [widgetShowMeaning, setWidgetShowMeaning] = useState(true);
-  const [speakingAyahKey, setSpeakingAyahKey] = useState<string | null>(null);
   const [readerSurahNum, setReaderSurahNum] = useState<number>(lastRead?.surahNumber || 1);
   const [readerAyahs, setReaderAyahs] = useState<QuranAyah[]>([]);
   const [readerLoading, setReaderLoading] = useState(false);
@@ -247,20 +244,6 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
       setWidgetAyahsLoading(false);
     }
   }, []);
-
-  const handleToggleSpeakMeaning = useCallback(
-    async (key: string, translation: string) => {
-      if (speakingAyahKey === key) {
-        stopIndonesianMeaningAudio();
-        setSpeakingAyahKey(null);
-        return;
-      }
-      setSpeakingAyahKey(key);
-      await speakIndonesianMeaningAudio(translation);
-      setSpeakingAyahKey((prev) => (prev === key ? null : prev));
-    },
-    [speakingAyahKey],
-  );
 
   useEffect(() => {
     return () => {
@@ -504,17 +487,6 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
       window.setTimeout(() => setCopiedId(null), 2000);
     } catch {
       // ignore clipboard errors
-    }
-  };
-
-  const handleListenContent = () => {
-    if (!bundle) return;
-    if (activeKind === 'ayat') {
-      speakArabicLesson(bundle.ayat.arabic, bundle.ayat.latin || bundle.ayat.translation);
-    } else if (activeKind === 'doa') {
-      speakArabicLesson(bundle.doa.arabic, bundle.doa.latin || bundle.doa.translation);
-    } else {
-      speakArabicLesson('', bundle.hadith.translation);
     }
   };
 
@@ -884,16 +856,35 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleListenContent}
-                disabled={!bundle}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 transition-colors cursor-pointer"
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                <span>Dengar</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {bundle && activeKind === 'ayat' && (
+                <AudioActionButtons
+                  id={`daily-ayat-${bundle.ayat.surahNumber}-${bundle.ayat.ayahNumber}`}
+                  title={`QS. ${bundle.ayat.surahName}: ${bundle.ayat.ayahNumber}`}
+                  arabic={bundle.ayat.arabic}
+                  latin={bundle.ayat.latin}
+                  meaning={bundle.ayat.translation}
+                  compact
+                />
+              )}
+              {bundle && activeKind === 'doa' && (
+                <AudioActionButtons
+                  id={`daily-doa-${bundle.doa.title}`}
+                  title={bundle.doa.title}
+                  arabic={bundle.doa.arabic}
+                  latin={bundle.doa.latin}
+                  meaning={bundle.doa.translation}
+                  compact
+                />
+              )}
+              {bundle && activeKind === 'hadith' && (
+                <AudioActionButtons
+                  id={`daily-hadith-${bundle.hadith.book}-${bundle.hadith.narrator}`}
+                  title={`${bundle.hadith.book} · ${bundle.hadith.narrator}`}
+                  meaning={bundle.hadith.translation}
+                  compact
+                />
+              )}
               <button
                 type="button"
                 onClick={() => void handleCopyContent()}
@@ -1163,7 +1154,6 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                           lastRead?.surahNumber === activeWidgetSurah.number &&
                           lastRead?.ayahNumber === ayah.nomorAyat;
                         const speakKey = `inline-${activeWidgetSurah.number}-${ayah.nomorAyat}`;
-                        const isSpeakingThis = speakingAyahKey === speakKey;
                         return (
                           <div
                             key={ayah.nomorAyat}
@@ -1175,22 +1165,19 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                               <span className="font-mono text-[11px] font-semibold text-amber-300">
                                 Ayat {ayah.nomorAyat}
                               </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleToggleSpeakMeaning(speakKey, ayah.teksIndonesia)
-                                  }
-                                  className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
-                                    isSpeakingThis
-                                      ? 'bg-amber-400 text-emerald-950'
-                                      : 'border border-amber-300/25 bg-emerald-950/60 text-amber-100 hover:bg-emerald-900'
-                                  }`}
-                                  title="Dengar arti ayat"
-                                >
-                                  <Volume2 className="h-3 w-3" />
-                                  <span>{isSpeakingThis ? 'Henti' : 'Arti'}</span>
-                                </button>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <AudioActionButtons
+                                  id={speakKey}
+                                  title={`QS. ${activeWidgetSurah.nameLatin}: ${ayah.nomorAyat}`}
+                                  arabic={ayah.teksArab}
+                                  latin={ayah.teksLatin}
+                                  meaning={ayah.teksIndonesia}
+                                  arabicLabel="Arab"
+                                  meaningLabel="Arti"
+                                  bothLabel="Arab & Arti"
+                                  variant="dark"
+                                  compact
+                                />
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1409,27 +1396,17 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                             Ayat {ayah.nomorAyat}
                           </span>
                           <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleToggleSpeakMeaning(
-                                  `reader-${activeReaderSurah.number}-${ayah.nomorAyat}`,
-                                  ayah.teksIndonesia,
-                                )
-                              }
-                              className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
-                                speakingAyahKey === `reader-${activeReaderSurah.number}-${ayah.nomorAyat}`
-                                  ? 'bg-amber-400 text-emerald-950'
-                                  : 'border border-emerald-900/15 bg-[#FCF9F0] text-emerald-900 hover:bg-amber-50'
-                              }`}
-                            >
-                              <Volume2 className="h-3.5 w-3.5" />
-                              <span>
-                                {speakingAyahKey === `reader-${activeReaderSurah.number}-${ayah.nomorAyat}`
-                                  ? 'Henti'
-                                  : 'Arti'}
-                              </span>
-                            </button>
+                            <AudioActionButtons
+                              id={`reader-${activeReaderSurah.number}-${ayah.nomorAyat}`}
+                              title={`QS. ${activeReaderSurah.nameLatin}: ${ayah.nomorAyat}`}
+                              arabic={ayah.teksArab}
+                              latin={ayah.teksLatin}
+                              meaning={ayah.teksIndonesia}
+                              arabicLabel="Putar Arab"
+                              meaningLabel="Putar Artinya"
+                              bothLabel="Arab & Arti"
+                              compact
+                            />
                             <button
                               type="button"
                               onClick={() =>

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { RotateCcw, Sparkles, Volume2, VolumeX, Vibrate } from 'lucide-react';
 import { TASBIH_DZIKIR_LIST, type TasbihDzikir } from '../data/tasbihData';
-import { playTasbihTick, speakArabicLesson } from '../lib/audioEngine';
+import { playTasbihTick } from '../lib/audioEngine';
+import { AudioActionButtons } from './AudioActionButtons';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import { MascotSticker } from './MascotSticker';
 
@@ -165,14 +166,13 @@ export const TasbihPanel: React.FC = () => {
               <h3 className="font-display text-2xl sm:text-3xl font-bold text-emerald-950">
                 {activeDzikir.title}
               </h3>
-              <button
-                type="button"
-                onClick={() => speakArabicLesson(activeDzikir.arabic, activeDzikir.latin)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-900/15 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Volume2 className="h-4 w-4" />
-                <span>Dengarkan Bacaan</span>
-              </button>
+              <AudioActionButtons
+                id={`tasbih-main-${activeDzikir.id}`}
+                title={activeDzikir.title}
+                arabic={activeDzikir.arabic}
+                latin={activeDzikir.latin}
+                meaning={activeDzikir.meaning}
+              />
             </div>
 
             {/* Arabic + Latin + Meaning */}
@@ -302,16 +302,19 @@ export const TasbihPanel: React.FC = () => {
 
           {/* Bagan Bacaan Arab & Latin Dzikir Terpilih */}
           <div className="mt-4 w-full rounded-2xl border border-amber-400/30 bg-[#02241B]/80 px-4 py-3.5 text-center space-y-2">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-amber-200/85">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200/85">
               <span className="font-semibold truncate">{activeDzikir.title}</span>
-              <button
-                type="button"
-                onClick={() => speakArabicLesson(activeDzikir.arabic, activeDzikir.latin)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-amber-300/30 bg-emerald-950/70 text-amber-200 hover:bg-emerald-800 transition-colors shrink-0 cursor-pointer"
-                aria-label={`Dengarkan bacaan ${activeDzikir.title}`}
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-              </button>
+              <AudioActionButtons
+                id={`tasbih-card-${activeDzikir.id}`}
+                title={activeDzikir.title}
+                arabic={activeDzikir.arabic}
+                latin={activeDzikir.latin}
+                meaning={activeDzikir.meaning}
+                meaningLabel="Arti"
+                bothLabel="Arab & Arti"
+                variant="dark"
+                compact
+              />
             </div>
             <p
               dir="rtl"

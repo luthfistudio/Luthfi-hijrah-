@@ -30,6 +30,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { QURAN_SURAHS, type SurahMeta } from '../data/quranMeta';
 import { toQuranicSukun } from '../lib/arabicFormat';
 import {
+  acquirePlaybackWakeLock,
+  clearMediaSession,
+  releasePlaybackWakeLock,
+  setMediaSessionPlaybackState,
+  updateMediaSession,
+} from '../lib/backgroundAudioKeepAlive';
+import {
   speakIndonesianMeaningAudio,
   stopIndonesianMeaningAudio,
 } from '../lib/meaningAudio';
@@ -310,6 +317,8 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
       audioRef.current = null;
     }
     cancelIndonesianSpeech();
+    clearMediaSession();
+    releasePlaybackWakeLock();
   }, []);
 
   const handleSpeakSingleMeaning = async (ayah: QuranAyah) => {
@@ -591,8 +600,52 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
       setPlayingAyah(isBasmallah ? 'basmallah' : ayah!.nomorAyat);
       scrollActiveElementIntoView(isBasmallah ? 'ayah-basmallah' : `ayah-${ayah!.nomorAyat}`);
 
+      acquirePlaybackWakeLock();
+      updateMediaSession({
+        title: isBasmallah
+          ? `QS. ${surah.nameLatin} — Basmallah`
+          : `QS. ${surah.nameLatin} — Ayat ${ayah!.nomorAyat}`,
+        artist: qari.name,
+        album: 'Murottal Al-Qur’an · Luthfi Hijrah',
+        isPlaying: true,
+        onPause: () => {
+          if (audioRef.current) {
+            audioRef.current.pause();
+            cancelIndonesianSpeech();
+            setSpeakingMeaningNow(false);
+            isPausedRef.current = true;
+            setIsPaused(true);
+            setMediaSessionPlaybackState('paused');
+          }
+        },
+        onPlay: () => {
+          if (audioRef.current) {
+            isPausedRef.current = false;
+            setIsPaused(false);
+            setMediaSessionPlaybackState('playing');
+            void audioRef.current.play().catch(() => undefined);
+          }
+        },
+        onStop: () => stopAllAudio(),
+        onPrev: () => {
+          const minIdx = surah.number !== 1 && surah.number !== 9 ? -1 : 0;
+          const prevIdx = Math.max(minIdx, index - 1);
+          void playSegmentAt(prevIdx, mode, qariId, includeMeaningOverride);
+        },
+        onNext: () => {
+          const nextIdx = index + 1;
+          if (nextIdx < list.length) {
+            void playSegmentAt(nextIdx, mode, qariId, includeMeaningOverride);
+          } else {
+            stopAllAudio();
+          }
+        },
+      });
+
       try {
         const audio = new Audio(audioSrc);
+        audio.preload = 'auto';
+        audio.setAttribute('playsinline', 'true');
         audioRef.current = audio;
 
         audio.onended = () => {
@@ -663,6 +716,15 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
     await playSegmentAt(idx >= 0 ? idx : 0, 'single');
   };
 
+  const handlePlayAyahWithMeaning = async (ayah: QuranAyah) => {
+    if (playingAyah === ayah.nomorAyat && playbackMode === 'single') {
+      stopAllAudio();
+      return;
+    }
+    const idx = ayahs.findIndex((a) => a.nomorAyat === ayah.nomorAyat);
+    await playSegmentAt(idx >= 0 ? idx : 0, 'single', undefined, true);
+  };
+
   const handleTogglePerAyat = async () => {
     if (playbackMode === 'per-ayat') {
       stopAllAudio();
@@ -683,11 +745,13 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
         setSpeakingMeaningNow(false);
         isPausedRef.current = true;
         setIsPaused(true);
+        setMediaSessionPlaybackState('paused');
         return;
       }
       if (isPaused && audioRef.current) {
         isPausedRef.current = false;
         setIsPaused(false);
+        setMediaSessionPlaybackState('playing');
         try {
           await audioRef.current.play();
         } catch {
@@ -1002,7 +1066,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                   }`}
                 >
                   <Languages className="h-3.5 w-3.5" />
-                  <span>Baca Arti: {speakMeaning ? 'ON' : 'OFF'}</span>
+                  <span>Ikut Baca Arti: {speakMeaning ? 'Aktif' : 'Mati'}</span>
                 </button>
 
                 <button
@@ -1014,17 +1078,17 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                   {playbackMode === 'full' && !isPaused ? (
                     <>
                       <Pause className="h-3.5 w-3.5" />
-                      <span>Jeda Full</span>
+                      <span>Jeda Murottal</span>
                     </>
                   ) : playbackMode === 'full' && isPaused ? (
                     <>
                       <Play className="h-3.5 w-3.5" />
-                      <span>Lanjut Full</span>
+                      <span>Lanjutkan Murottal</span>
                     </>
                   ) : (
                     <>
                       <Play className="h-3.5 w-3.5" />
-                      <span>Putar Full Surah</span>
+                      <span>Putar 1 Surah Penuh</span>
                     </>
                   )}
                 </button>
@@ -1043,7 +1107,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                     <>
                       <Square className="h-3.5 w-3.5 fill-current" />
                       <span>
-                        Henti ({playingAyah === 'basmallah' ? 'Basmallah' : `Ayat ${playingAyah || 1}`})
+                        Hentikan ({playingAyah === 'basmallah' ? 'Basmallah' : `Ayat ${playingAyah || 1}`})
                       </span>
                     </>
                   ) : (
@@ -1061,7 +1125,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                     className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
                   >
                     <Square className="h-3 w-3 fill-current" />
-                    <span>Stop</span>
+                    <span>Hentikan Audio</span>
                   </button>
                 )}
               </div>
@@ -1254,7 +1318,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                             <span className="font-mono text-xs font-bold text-emerald-900">
                               Ayat {ayah.nomorAyat}
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => void handlePlayAyah(ayah)}
@@ -1267,12 +1331,12 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                                 {isPlaying ? (
                                   <>
                                     <Square className="h-3 w-3 fill-current" />
-                                    <span>Henti</span>
+                                    <span>Hentikan</span>
                                   </>
                                 ) : (
                                   <>
                                     <Play className="h-3 w-3" />
-                                    <span>Dengar</span>
+                                    <span>Putar Arab</span>
                                   </>
                                 )}
                               </button>
@@ -1284,10 +1348,19 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                                     ? 'bg-amber-400 text-emerald-950'
                                     : 'border border-amber-700/25 bg-white/80 text-emerald-900 hover:bg-amber-50'
                                 }`}
-                                title="Dengar terjemahan bahasa Indonesia"
+                                title="Putar terjemahan bahasa Indonesia"
                               >
                                 <Volume2 className="h-3.5 w-3.5" />
-                                <span>{speakingOnlyAyah === ayah.nomorAyat ? 'Henti Arti' : 'Arti'}</span>
+                                <span>{speakingOnlyAyah === ayah.nomorAyat ? 'Hentikan Arti' : 'Putar Artinya'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handlePlayAyahWithMeaning(ayah)}
+                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-800/25 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-950 hover:bg-[#044E3B] hover:text-amber-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                title="Putar bacaan Arab lalu dilanjutkan artinya"
+                              >
+                                <Languages className="h-3.5 w-3.5" />
+                                <span>Arab &amp; Arti</span>
                               </button>
                               <button
                                 type="button"
@@ -1653,7 +1726,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                       className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-emerald-950 cursor-pointer"
                     >
                       {playbackMode === 'full' && !isPaused ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                      <span>{playbackMode === 'full' && !isPaused ? 'Jeda' : 'Putar Full Surah'}</span>
+                      <span>{playbackMode === 'full' && !isPaused ? 'Jeda Murottal' : 'Putar 1 Surah Penuh'}</span>
                     </button>
                     {playbackMode !== 'idle' && (
                       <button
@@ -1662,7 +1735,7 @@ export const QuranReaderPanel: React.FC<QuranReaderPanelProps> = ({ jumpTarget }
                         className="inline-flex items-center gap-1 rounded-lg bg-red-600/85 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
                       >
                         <Square className="h-3 w-3 fill-current" />
-                        <span>Stop</span>
+                        <span>Hentikan Audio</span>
                       </button>
                     )}
                     <button

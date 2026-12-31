@@ -687,7 +687,7 @@ export const KisahNabiPanel: React.FC = () => {
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-900/15 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Headphones className="h-3.5 w-3.5" />
-                    <span>Dengar</span>
+                    <span>Putar Kisah</span>
                   </button>
                 </div>
               </div>

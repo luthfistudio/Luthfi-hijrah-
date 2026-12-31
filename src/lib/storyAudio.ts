@@ -1,4 +1,11 @@
 import { buildApiUrl, isApiConfiguredForCurrentPlatform } from './apiClient';
+import {
+  acquirePlaybackWakeLock,
+  clearMediaSession,
+  releasePlaybackWakeLock,
+  setMediaSessionPlaybackState,
+  updateMediaSession,
+} from './backgroundAudioKeepAlive';
 import { isNativeTtsPlatform, speakViaNativeTts, stopNativeTts } from './nativeTtsBridge';
 
 export interface StoryAudioSegment {
@@ -106,6 +113,8 @@ export function stopStoryNarration(): void {
       // ignore
     }
   }
+  clearMediaSession();
+  releasePlaybackWakeLock();
 }
 
 export function setStoryNarrationRate(rate: number): void {
@@ -136,6 +145,7 @@ export function pauseStoryNarration(): void {
       // ignore
     }
   }
+  setMediaSessionPlaybackState('paused');
 }
 
 export function resumeStoryNarration(): void {
@@ -161,6 +171,7 @@ export function resumeStoryNarration(): void {
       // ignore
     }
   }
+  setMediaSessionPlaybackState('playing');
 }
 
 function playChunkViaProxy(chunk: string, runId: number): Promise<boolean> {
@@ -285,6 +296,25 @@ export async function playStoryNarration(
   useNativeTtsDisabledForRun = false;
 
   callbacks?.onStateChange?.('playing');
+  acquirePlaybackWakeLock();
+  updateMediaSession({
+    title: segments[Math.max(0, startIndex)]?.text.slice(0, 60) || 'Narasi Audio',
+    artist: 'Luthfi Hijrah',
+    album: 'Audio Kisah & Hadits',
+    isPlaying: true,
+    onPause: () => {
+      pauseStoryNarration();
+      callbacks?.onStateChange?.('paused');
+    },
+    onPlay: () => {
+      resumeStoryNarration();
+      callbacks?.onStateChange?.('playing');
+    },
+    onStop: () => {
+      stopStoryNarration();
+      callbacks?.onStateChange?.('idle');
+    },
+  });
 
   let completedAll = true;
 
@@ -366,6 +396,8 @@ export async function playStoryNarration(
 
   if (runId !== activeRunId) return false;
   callbacks?.onStateChange?.('idle');
+  clearMediaSession();
+  releasePlaybackWakeLock();
   if (completedAll) {
     callbacks?.onComplete?.();
   }

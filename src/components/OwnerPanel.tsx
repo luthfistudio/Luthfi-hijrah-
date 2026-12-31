@@ -26,6 +26,7 @@ import {
   Download,
   ExternalLink,
   HeartHandshake,
+  Image as ImageIcon,
   Megaphone,
   Palette,
   QrCode,
@@ -38,6 +39,7 @@ import {
   Trash2,
   Trophy,
   Type,
+  Upload,
   Users,
   Volume2,
   Wallet,
@@ -57,6 +59,8 @@ import {
   FONT_PRESETS,
   type FontPresetId,
   formatRupiah,
+  isSafeImageUrl,
+  MAX_LOGO_IMAGE_CHARS,
   MIN_DONATION_AMOUNT,
   THEME_PRESETS,
   type ThemePresetId,
@@ -68,6 +72,7 @@ import {
 } from '../lib/audioEngine';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { setCustomNoticeAudioText } from '../lib/notifications';
+import { AppBrandLogo } from './AppBrandLogo';
 import { OwnerDatabasePanel } from './OwnerDatabasePanel';
 
 export type OwnerTab = 'tampilan' | 'donasi' | 'pengguna' | 'notifikasi' | 'database';
@@ -148,9 +153,11 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
     }
   }, [activeTab, alertState]);
 
-  // --- Brand, Theme & Font State ---
+  // --- Brand, Logo, Theme & Font State ---
   const [appNameInput, setAppNameInput] = useState(config.appName);
   const [appTaglineInput, setAppTaglineInput] = useState(config.appTagline);
+  const [appLogoInput, setAppLogoInput] = useState(config.appLogoUrl);
+  const [logoUploading, setLogoUploading] = useState(false);
   const [themeIdInput, setThemeIdInput] = useState<ThemePresetId>(config.themeId);
   const [fontIdInput, setFontIdInput] = useState<FontPresetId>(config.fontId);
   const [runningTextEnabledInput, setRunningTextEnabledInput] = useState(config.runningTextEnabled);
@@ -209,6 +216,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
   useEffect(() => {
     setAppNameInput(config.appName);
     setAppTaglineInput(config.appTagline);
+    setAppLogoInput(config.appLogoUrl);
     setThemeIdInput(config.themeId);
     setFontIdInput(config.fontId);
     setDonationEnabledInput(config.donationEnabled);
@@ -286,13 +294,44 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
     }, 3500);
   };
 
+  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBrandErr('');
+    setBrandMsg('');
+    setLogoUploading(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxDimension: 360,
+        maxChars: MAX_LOGO_IMAGE_CHARS - 2000,
+        preferCrispQr: false,
+      });
+      setAppLogoInput(dataUrl);
+      setBrandMsg(
+        'Logo berhasil dimuat! Klik "Simpan & Terapkan ke Semua Orang" di bawah agar logo aktif di seluruh aplikasi.',
+      );
+    } catch (err) {
+      setBrandErr(err instanceof Error ? err.message : 'Gagal memproses gambar logo.');
+    } finally {
+      setLogoUploading(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSaveBrand = async (e: React.FormEvent) => {
     e.preventDefault();
     setBrandMsg('');
     setBrandErr('');
     const trimmedName = appNameInput.trim();
     if (!trimmedName) {
-      setBrandErr('Nama aplikasi tidak boleh kosong.');
+      setBrandErr('Judul / nama aplikasi tidak boleh kosong.');
+      return;
+    }
+    const trimmedLogo = appLogoInput.trim();
+    if (trimmedLogo && !isSafeImageUrl(trimmedLogo, MAX_LOGO_IMAGE_CHARS)) {
+      setBrandErr(
+        'Format logo tidak valid. Unggah gambar PNG/JPG/WebP melalui tombol Unggah atau tempel link https:// yang valid.',
+      );
       return;
     }
     setBrandSaving(true);
@@ -300,13 +339,14 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
       await saveGlobalConfig({
         appName: trimmedName.slice(0, 60),
         appTagline: appTaglineInput.trim().slice(0, 140),
+        appLogoUrl: trimmedLogo,
         themeId: themeIdInput,
         fontId: fontIdInput,
         runningTextEnabled: runningTextEnabledInput,
         runningText: runningTextInput.trim().slice(0, 260),
       });
       setBrandMsg(
-        `Berhasil disimpan! Nama "${trimmedName}", teks running, warna tema, dan model huruf langsung aktif untuk semua pengguna.`,
+        `Berhasil disimpan! Judul "${trimmedName}", logo aplikasi, teks running, warna tema, dan model huruf langsung aktif untuk semua pengguna.`,
       );
     } catch (err) {
       const msg =
@@ -1043,17 +1083,58 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
           <div className="rounded-2xl border border-emerald-900/15 bg-white p-5 sm:p-6 space-y-5">
             <div>
               <h3 className="font-display text-2xl font-bold text-emerald-950">
-                Identitas &amp; Nama Aplikasi Global
+                Identitas, Logo &amp; Judul Aplikasi Global
               </h3>
               <p className="mt-1 text-xs sm:text-sm text-emerald-900/75">
-                Saat nama diganti dan disimpan, seluruh judul aplikasi (header, footer, halaman masuk, tab browser, dan pengantar) akan otomatis berubah untuk semua pengguna.
+                Saat logo atau judul aplikasi diganti dan disimpan, seluruh header, loading screen, halaman masuk, ikon tab browser, dan footer akan otomatis berubah untuk semua pengguna.
               </p>
+            </div>
+
+            {/* Live Preview Header & Loading Screen */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-emerald-900/15 bg-white p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900/60 mb-2.5">
+                  Pratinjau Header Atas
+                </p>
+                <div className="flex items-center gap-2.5">
+                  <AppBrandLogo
+                    logoUrl={appLogoInput}
+                    appName={appNameInput || 'Aplikasi'}
+                    size="sm"
+                    shape="circle"
+                  />
+                  <span className="font-display text-xl font-bold text-emerald-950 truncate">
+                    {appNameInput.trim() || config.appName}
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-amber-400/35 bg-[#044E3B] p-4 text-amber-100">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/80 mb-2">
+                  Pratinjau Loading Screen
+                </p>
+                <div className="flex items-center gap-3">
+                  <AppBrandLogo
+                    logoUrl={appLogoInput}
+                    appName={appNameInput || 'Aplikasi'}
+                    size="md"
+                    shape="circle"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-display text-lg font-bold uppercase tracking-wider text-amber-100 truncate">
+                      {appNameInput.trim() || config.appName}
+                    </p>
+                    <p className="text-[11px] text-emerald-100/80 truncate">
+                      {appTaglineInput.trim() || config.appTagline}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold text-emerald-950 mb-1.5">
-                  Nama Aplikasi (Maks. 60 karakter)
+                  Judul / Nama Aplikasi (Maks. 60 karakter)
                 </label>
                 <input
                   type="text"
@@ -1067,7 +1148,7 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-emerald-950 mb-1.5">
-                  Tagline Aplikasi
+                  Subjudul / Tagline Aplikasi
                 </label>
                 <input
                   type="text"
@@ -1077,6 +1158,61 @@ export const OwnerPanel: React.FC<OwnerPanelProps> = ({
                   placeholder="Sahabat Ibadah Harian..."
                   className="w-full min-h-[46px] rounded-xl border border-emerald-900/20 px-4 py-2.5 text-sm text-emerald-950 focus:border-emerald-700 focus:outline-none"
                 />
+              </div>
+            </div>
+
+            {/* App Logo Uploader */}
+            <div className="border-t border-emerald-900/10 pt-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="h-4 w-4 text-amber-700" />
+                <p className="text-sm font-bold text-emerald-950">Logo Aplikasi</p>
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <AppBrandLogo
+                  logoUrl={appLogoInput}
+                  appName={appNameInput || 'Aplikasi'}
+                  size="lg"
+                  shape="circle"
+                />
+                <div className="flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#044E3B] px-4 py-2 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>{logoUploading ? 'Memproses Logo...' : 'Unggah Logo (Galeri / File)'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        disabled={logoUploading}
+                        onChange={(e) => void handleUploadLogo(e)}
+                      />
+                    </label>
+                    {appLogoInput && (
+                      <button
+                        type="button"
+                        onClick={() => setAppLogoInput('')}
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-900/20 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-950 hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Kembalikan Logo Bawaan</span>
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={appLogoInput.startsWith('data:') ? '' : appLogoInput}
+                    onChange={(e) => setAppLogoInput(e.target.value)}
+                    placeholder={
+                      appLogoInput.startsWith('data:')
+                        ? 'Logo hasil unggahan aktif (klik Simpan untuk menerapkan)'
+                        : 'Atau tempel link gambar logo https://...'
+                    }
+                    className="w-full min-h-[40px] rounded-xl border border-emerald-900/20 px-3.5 py-2 text-xs text-emerald-950 focus:border-emerald-700 focus:outline-none"
+                  />
+                  <p className="text-[11px] text-emerald-900/65">
+                    Format PNG, JPG, atau WebP (rasio persegi 1:1 paling rapi). Gambar otomatis dikompres agar ringan dan cepat dimuat. Untuk ikon APK di layar utama HP, perlu build ulang APK.
+                  </p>
+                </div>
               </div>
             </div>
 

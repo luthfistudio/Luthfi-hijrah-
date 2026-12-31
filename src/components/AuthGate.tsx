@@ -21,6 +21,7 @@ import {
   shouldUseFirebaseDirectAuth,
 } from '../lib/apiClient';
 import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
+import { AppBrandLogo } from './AppBrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const AuthGate: React.FC = () => {
@@ -225,9 +226,18 @@ export const AuthGate: React.FC = () => {
             <p className="font-arabic text-2xl text-amber-300" lang="ar">
               {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ')}
             </p>
-            <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-wide text-amber-100 leading-tight">
-              {config.appName}
-            </h1>
+            <div className="flex items-center gap-3.5">
+              <AppBrandLogo
+                logoUrl={config.appLogoUrl}
+                appName={config.appName}
+                size="lg"
+                shape="circle"
+                className="shadow-xl"
+              />
+              <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-wide text-amber-100 leading-tight">
+                {config.appName}
+              </h1>
+            </div>
             <p className="text-sm sm:text-base text-emerald-100/85 leading-relaxed max-w-md">
               Sahabat ibadah harian yang tenang dan lengkap. Masuk atau daftar secara online sekali
               saja — setelah masuk, Mushaf Al-Qur&apos;an 114 Surah, Iqro Jilid 1–6, Jadwal Sholat

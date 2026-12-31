@@ -1,4 +1,10 @@
 import { buildApiUrl, isApiConfiguredForCurrentPlatform } from './apiClient';
+import {
+  acquirePlaybackWakeLock,
+  clearMediaSession,
+  releasePlaybackWakeLock,
+  updateMediaSession,
+} from './backgroundAudioKeepAlive';
 import { isNativeTtsPlatform, speakViaNativeTts, stopNativeTts } from './nativeTtsBridge';
 
 let activeTtsAudio: HTMLAudioElement | null = null;
@@ -77,6 +83,8 @@ export function stopIndonesianMeaningAudio(): void {
       // ignore
     }
   }
+  clearMediaSession();
+  releasePlaybackWakeLock();
 }
 
 function playSingleChunkViaProxy(chunk: string, runId: number): Promise<boolean> {
@@ -184,7 +192,10 @@ function playWithBrowserSpeech(text: string, runId: number): Promise<boolean> {
  * Uses native Android TextToSpeech directly inside the APK (instant & offline),
  * and server-side /api/tts MP3 chunks on web with Web Speech fallback.
  */
-export async function speakIndonesianMeaningAudio(text: string): Promise<boolean> {
+export async function speakIndonesianMeaningAudio(
+  text: string,
+  title = 'Terjemahan Bahasa Indonesia',
+): Promise<boolean> {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return false;
 
@@ -192,48 +203,68 @@ export async function speakIndonesianMeaningAudio(text: string): Promise<boolean
   const runId = ++activeTtsRunId;
   const chunks = splitIndonesianChunks(clean, 175);
 
-  if (isNativeTtsPlatform() && chunks.length > 0) {
-    let anyNativePlayed = false;
-    let nativeFailed = false;
-    for (const chunk of chunks) {
-      if (runId !== activeTtsRunId) return anyNativePlayed;
-      const res = await speakViaNativeTts(chunk, {
-        lang: 'id-ID',
-        rate: 0.96,
-        pitch: 1.0,
-      });
-      if (res.ok) {
-        anyNativePlayed = true;
-      } else {
-        if (res.reason === 'stopped' || res.reason === 'replaced') return anyNativePlayed;
-        nativeFailed = true;
-        break;
-      }
+  acquirePlaybackWakeLock();
+  updateMediaSession({
+    title,
+    artist: 'Luthfi Hijrah',
+    album: 'Audio Terjemahan',
+    isPlaying: true,
+    onStop: () => stopIndonesianMeaningAudio(),
+  });
+
+  const finishCleanup = () => {
+    if (runId === activeTtsRunId) {
+      clearMediaSession();
+      releasePlaybackWakeLock();
     }
-    if (anyNativePlayed && !nativeFailed) return true;
-  }
+  };
 
-  const canTryServerProxy =
-    isApiConfiguredForCurrentPlatform() &&
-    typeof navigator !== 'undefined' &&
-    navigator.onLine !== false;
-
-  if (canTryServerProxy && chunks.length > 0) {
-    let anyPlayed = false;
-    let proxyFailed = false;
-    for (const chunk of chunks) {
-      if (runId !== activeTtsRunId) return anyPlayed;
-      const ok = await playSingleChunkViaProxy(chunk, runId);
-      if (ok) {
-        anyPlayed = true;
-      } else {
-        proxyFailed = true;
-        break;
+  try {
+    if (isNativeTtsPlatform() && chunks.length > 0) {
+      let anyNativePlayed = false;
+      let nativeFailed = false;
+      for (const chunk of chunks) {
+        if (runId !== activeTtsRunId) return anyNativePlayed;
+        const res = await speakViaNativeTts(chunk, {
+          lang: 'id-ID',
+          rate: 0.96,
+          pitch: 1.0,
+        });
+        if (res.ok) {
+          anyNativePlayed = true;
+        } else {
+          if (res.reason === 'stopped' || res.reason === 'replaced') return anyNativePlayed;
+          nativeFailed = true;
+          break;
+        }
       }
+      if (anyNativePlayed && !nativeFailed) return true;
     }
-    if (anyPlayed && !proxyFailed) return true;
-  }
 
-  if (runId !== activeTtsRunId) return false;
-  return playWithBrowserSpeech(clean, runId);
+    const canTryServerProxy =
+      isApiConfiguredForCurrentPlatform() &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine !== false;
+
+    if (canTryServerProxy && chunks.length > 0) {
+      let anyPlayed = false;
+      let proxyFailed = false;
+      for (const chunk of chunks) {
+        if (runId !== activeTtsRunId) return anyPlayed;
+        const ok = await playSingleChunkViaProxy(chunk, runId);
+        if (ok) {
+          anyPlayed = true;
+        } else {
+          proxyFailed = true;
+          break;
+        }
+      }
+      if (anyPlayed && !proxyFailed) return true;
+    }
+
+    if (runId !== activeTtsRunId) return false;
+    return await playWithBrowserSpeech(clean, runId);
+  } finally {
+    finishCleanup();
+  }
 }

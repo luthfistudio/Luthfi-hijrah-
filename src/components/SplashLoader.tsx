@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import { toQuranicSukun } from '../lib/arabicFormat';
+import { AppBrandLogo } from './AppBrandLogo';
 
 interface SplashLoaderProps {
   onComplete: () => void;
@@ -86,18 +87,13 @@ export const SplashLoader: React.FC<SplashLoaderProps> = ({
             />
           </svg>
 
-          <div className="relative flex h-24 w-24 items-center justify-center rounded-full border border-amber-400/50 bg-[#033A2C] shadow-2xl">
-            <svg viewBox="0 0 64 64" className="h-12 w-12" aria-hidden="true">
-              <path
-                d="M36 12a20 20 0 1 0 16 32 15.5 15.5 0 1 1-16-32z"
-                fill="#E5C158"
-              />
-              <polygon
-                points="44,18 46,23 51,23 47,26 48.5,31 44,28 39.5,31 41,26 37,23 42,23"
-                fill="#F7E3A1"
-              />
-            </svg>
-          </div>
+          <AppBrandLogo
+            logoUrl={config.appLogoUrl}
+            appName={config.appName}
+            size="xl"
+            shape="circle"
+            className="shadow-2xl"
+          />
         </div>
 
         {/* Brand Wordmark */}

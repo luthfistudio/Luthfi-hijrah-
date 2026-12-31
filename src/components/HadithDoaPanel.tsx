@@ -13,12 +13,10 @@ import {
   SkipBack,
   SkipForward,
   Square,
-  Volume2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { toQuranicSukun } from '../lib/arabicFormat';
-import { speakArabicLesson } from '../lib/audioEngine';
 import {
   pauseStoryNarration,
   playStoryNarration,
@@ -26,6 +24,7 @@ import {
   setStoryNarrationRate,
   stopStoryNarration,
 } from '../lib/storyAudio';
+import { AudioActionButtons } from './AudioActionButtons';
 import { MascotSticker } from './MascotSticker';
 
 export interface HadithBookMeta {
@@ -721,34 +720,34 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
               className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isThisAudioActive
                   ? 'border-amber-500 bg-amber-500 text-emerald-950'
-                  : 'border-emerald-900/15 bg-emerald-50 text-emerald-950 hover:bg-emerald-900 hover:text-white'
+                  : 'border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-900 hover:text-white'
               }`}
-              aria-label={isThisAudioPlaying ? 'Jeda audio terjemahan' : 'Putar audio terjemahan'}
+              aria-label={isThisAudioPlaying ? 'Jeda audio artinya' : 'Putar audio artinya'}
             >
               {isThisAudioPlaying ? (
                 <>
                   <Pause className="h-3.5 w-3.5" />
-                  <span>Jeda Arti</span>
+                  <span>Jeda Artinya</span>
                 </>
               ) : (
                 <>
                   <Play className="h-3.5 w-3.5" />
-                  <span>{isThisAudioActive ? 'Lanjut Arti' : 'Dengar Arti'}</span>
+                  <span>{isThisAudioActive ? 'Lanjut Artinya' : 'Putar Artinya'}</span>
                 </>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                stopHadithAudio();
-                speakArabicLesson(h.arabic);
-              }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
-              aria-label="Dengar bacaan Arab"
-              title="Dengar bacaan Arab"
-            >
-              <Volume2 className="h-4 w-4" />
-            </button>
+            <AudioActionButtons
+              id={`hadith-${h.id}`}
+              title={`${h.shortName} No. ${h.number}`}
+              arabic={h.arabic}
+              meaning={h.translation}
+              arabicLabel="Putar Arab"
+              bothLabel="Putar Arab & Arti"
+              showMeaningButton={false}
+              compact
+              onBeforePlay={stopHadithAudio}
+              className="gap-1.5"
+            />
             <button
               type="button"
               onClick={() => void handleCopy(h.id, fullCopyText)}
@@ -814,15 +813,16 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => speakArabicLesson(d.arabic, d.latin)}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-900/10 text-emerald-900 hover:bg-emerald-50 cursor-pointer"
-              aria-label="Dengar bacaan doa"
-            >
-              <Volume2 className="h-4 w-4" />
-            </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <AudioActionButtons
+              id={`doa-${d.id}`}
+              title={d.title}
+              arabic={d.arabic}
+              latin={d.latin}
+              meaning={d.translation}
+              compact
+              onBeforePlay={stopHadithAudio}
+            />
             <button
               type="button"
               onClick={() => void handleCopy(d.id, fullCopyText)}
@@ -915,12 +915,12 @@ export const HadithDoaPanel: React.FC<HadithDoaPanelProps> = ({ mode }) => {
               {audioState === 'playing' && audioContinuous ? (
                 <>
                   <Pause className="h-4 w-4" />
-                  <span>Jeda Audio Arti</span>
+                  <span>Jeda Terjemahan</span>
                 </>
               ) : (
                 <>
                   <Play className="h-4 w-4" />
-                  <span>Putar Semua Arti</span>
+                  <span>Putar Semua Terjemahan</span>
                 </>
               )}
             </button>

@@ -23,7 +23,8 @@
   <body class="bg-[#044E3B] text-[#10211B] antialiased selection:bg-emerald-900 selection:text-amber-200">
     <div id="root">
       <div id="lh-boot-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#044E3B;color:#FEF3C7;font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;">
-        <div id="lh-boot-card" style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.75);">
+        <div id="lh-boot-card" style="border:1px solid rgba(212,175,55,0.65);border-radius:16px;padding:24px 28px;background:rgba(2,44,34,0.75);display:flex;flex-direction:column;align-items:center;">
+          <img id="lh-boot-logo" alt="" style="display:none;width:64px;height:64px;border-radius:9999px;object-fit:cover;border:1px solid rgba(251,191,36,0.6);margin-bottom:14px;background:#033A2C;" />
           <div id="lh-boot-name" style="font-size:20px;font-weight:700;letter-spacing:0.12em;color:#FDE68A;text-transform:uppercase;">LUTHFI HIJRAH</div>
           <div id="lh-boot-status" style="margin-top:8px;font-size:13px;color:#D1FAE5;">Menyiapkan ruang ibadah...</div>
         </div>
@@ -42,6 +43,27 @@
               var nameEl = document.getElementById('lh-boot-name');
               if (nameEl) nameEl.textContent = cachedBootName;
               document.title = cachedBootName + " — Sahabat Ibadah & Al-Qur'an Modern";
+            }
+            if (parsedCfg && typeof parsedCfg.appLogoUrl === 'string') {
+              var logoCandidate = parsedCfg.appLogoUrl.trim();
+              var isSafeLogo =
+                logoCandidate.length > 0 &&
+                logoCandidate.length <= 120000 &&
+                (/^https:\/\/[^\s<>"]+$/i.test(logoCandidate) ||
+                  /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(logoCandidate));
+              if (isSafeLogo) {
+                var logoEl = document.getElementById('lh-boot-logo');
+                if (logoEl) {
+                  logoEl.alt = 'Logo ' + cachedBootName;
+                  logoEl.src = logoCandidate;
+                  logoEl.style.display = 'block';
+                }
+                var iconEl = document.querySelector('link[rel="icon"]');
+                if (iconEl) {
+                  iconEl.setAttribute('href', logoCandidate);
+                  iconEl.removeAttribute('type');
+                }
+              }
             }
             var themeColors = {
               emerald: { bg: '#044E3B', card: 'rgba(2,44,34,0.78)' },

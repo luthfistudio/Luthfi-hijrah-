@@ -84,6 +84,7 @@ const VALID_FONT_IDS = new Set(['jakarta', 'poppins', 'nunito', 'lora', 'serif']
 interface GlobalAppConfigRecord {
   appName: string;
   appTagline: string;
+  appLogoUrl: string;
   themeId: string;
   fontId: string;
   donationEnabled: boolean;
@@ -275,6 +276,7 @@ function writeAppReleaseConfig(cfg: AppReleaseConfig): void {
 const DEFAULT_GLOBAL_BRAND_CONFIG: GlobalAppConfigRecord = {
   appName: 'Luthfi Hijrah',
   appTagline: "Sahabat Ibadah Harian, Al-Qur'an 114 Surah, Hadits & Panduan Mengaji",
+  appLogoUrl: '',
   themeId: 'emerald',
   fontId: 'jakarta',
   donationEnabled: true,
@@ -337,6 +339,7 @@ function sanitizeGlobalBrandConfig(
   return {
     appName,
     appTagline,
+    appLogoUrl: isSafeImageDataUrlOrHttps(raw.appLogoUrl, 120000),
     themeId,
     fontId,
     donationEnabled:

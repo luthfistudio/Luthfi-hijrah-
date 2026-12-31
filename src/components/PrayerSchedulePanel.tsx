@@ -19,7 +19,8 @@ import {
 import { useAppConfig } from '../contexts/AppConfigContext';
 import { ADZAN_TRACKS, type CityOption } from '../data/cities';
 import { toQuranicSukun } from '../lib/arabicFormat';
-import { speakArabicLesson, type AdzanPhase } from '../lib/audioEngine';
+import { type AdzanPhase } from '../lib/audioEngine';
+import { AudioActionButtons } from './AudioActionButtons';
 import { formatIndonesianFullDate, getHijriDate } from '../lib/hijriCalendar';
 import type { ReminderSettings } from '../lib/notifications';
 import { HijriCalendarPanel } from './HijriCalendarPanel';
@@ -328,14 +329,14 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => speakArabicLesson(activeDalil.arabic, activeDalil.latin)}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-900/15 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              <span>Dengarkan</span>
-            </button>
+            <AudioActionButtons
+              id={`dalil-${activeDalil.id}`}
+              title={activeDalil.label}
+              arabic={activeDalil.arabic}
+              latin={activeDalil.latin}
+              meaning={activeDalil.meaning}
+              compact
+            />
           </div>
         </div>
 

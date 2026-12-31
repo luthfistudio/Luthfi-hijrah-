@@ -268,6 +268,7 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           await setDoc(ref, {
             appName: merged.appName,
             appTagline: merged.appTagline,
+            appLogoUrl: merged.appLogoUrl,
             themeId: merged.themeId,
             fontId: merged.fontId,
             donationEnabled: merged.donationEnabled,

@@ -42,6 +42,7 @@ export interface FontPreset {
 export interface AppGlobalConfig {
   appName: string;
   appTagline: string;
+  appLogoUrl: string;
   themeId: ThemePresetId;
   fontId: FontPresetId;
   donationEnabled: boolean;
@@ -260,12 +261,14 @@ export const FONT_PRESETS: FontPreset[] = [
 
 export const MIN_DONATION_AMOUNT = 10000;
 export const DONATION_PRESET_AMOUNTS = [10000, 25000, 50000, 100000, 250000, 500000];
+export const MAX_LOGO_IMAGE_CHARS = 120000;
 export const MAX_QRIS_IMAGE_CHARS = 220000;
 export const MAX_PROOF_IMAGE_CHARS = 280000;
 
 export const DEFAULT_APP_CONFIG: AppGlobalConfig = {
   appName: 'Luthfi Hijrah',
   appTagline: "Sahabat Ibadah Harian, Al-Qur'an 114 Surah, Hadits & Panduan Mengaji",
+  appLogoUrl: '',
   themeId: 'emerald',
   fontId: 'jakarta',
   donationEnabled: true,
@@ -330,12 +333,15 @@ export function sanitizeAppConfig(raw: Partial<AppGlobalConfig> | null | undefin
     Number.isFinite(rawMin) && rawMin >= MIN_DONATION_AMOUNT && rawMin <= 100000000
       ? Math.round(rawMin)
       : MIN_DONATION_AMOUNT;
+  const logoRaw = typeof raw.appLogoUrl === 'string' ? raw.appLogoUrl.trim() : '';
+  const cleanLogo = isSafeImageUrl(logoRaw, MAX_LOGO_IMAGE_CHARS) ? logoRaw : '';
   const qrisRaw = typeof raw.qrisImageUrl === 'string' ? raw.qrisImageUrl.trim() : '';
   const cleanQris = isSafeImageUrl(qrisRaw, MAX_QRIS_IMAGE_CHARS) ? qrisRaw : '';
 
   return {
     appName: cleanName,
     appTagline: cleanTagline || DEFAULT_APP_CONFIG.appTagline,
+    appLogoUrl: cleanLogo,
     themeId: cleanTheme,
     fontId: cleanFont,
     donationEnabled: typeof raw.donationEnabled === 'boolean' ? raw.donationEnabled : true,
@@ -560,5 +566,23 @@ export function applyAppThemeAndBrand(config: AppGlobalConfig): void {
   const appleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
   if (appleMeta) {
     appleMeta.setAttribute('content', config.appName);
+  }
+
+  const safeLogo = config.appLogoUrl && isSafeImageUrl(config.appLogoUrl, MAX_LOGO_IMAGE_CHARS)
+    ? config.appLogoUrl
+    : '';
+  const iconLink = document.querySelector('link[rel="icon"]');
+  if (iconLink) {
+    if (safeLogo) {
+      iconLink.setAttribute('href', safeLogo);
+      iconLink.removeAttribute('type');
+    } else {
+      iconLink.setAttribute('href', '/icon.svg');
+      iconLink.setAttribute('type', 'image/svg+xml');
+    }
+  }
+  const appleIconLink = document.querySelector('link[rel="apple-touch-icon"]');
+  if (appleIconLink) {
+    appleIconLink.setAttribute('href', safeLogo || '/apple-touch-icon.png');
   }
 }

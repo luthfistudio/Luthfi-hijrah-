@@ -1,4 +1,10 @@
 import { buildApiUrl, isApiConfiguredForCurrentPlatform } from './apiClient';
+import {
+  acquirePlaybackWakeLock,
+  clearMediaSession,
+  releasePlaybackWakeLock,
+  updateMediaSession,
+} from './backgroundAudioKeepAlive';
 import { isNativeTtsPlatform, speakViaNativeTts, stopNativeTts } from './nativeTtsBridge';
 
 let sharedAdzanAudio: HTMLAudioElement | null = null;
@@ -7,6 +13,39 @@ let activeBedukTimer: ReturnType<typeof globalThis.setTimeout>[] = [];
 let activeIntroAudio: HTMLAudioElement | null = null;
 let activeLessonAudio: HTMLAudioElement | null = null;
 let activeLessonRunId = 0;
+
+export type LessonAudioMode = 'arab' | 'meaning' | 'both' | null;
+export interface LessonAudioState {
+  key: string | null;
+  mode: LessonAudioMode;
+  stage: 'idle' | 'arab' | 'meaning';
+}
+
+let currentLessonState: LessonAudioState = { key: null, mode: null, stage: 'idle' };
+const lessonListeners = new Set<(state: LessonAudioState) => void>();
+
+function emitLessonState(next: LessonAudioState): void {
+  currentLessonState = next;
+  lessonListeners.forEach((cb) => {
+    try {
+      cb(next);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function getLessonAudioState(): LessonAudioState {
+  return currentLessonState;
+}
+
+export function subscribeLessonAudioState(listener: (state: LessonAudioState) => void): () => void {
+  lessonListeners.add(listener);
+  listener(currentLessonState);
+  return () => {
+    lessonListeners.delete(listener);
+  };
+}
 let sequenceCancelled = false;
 let isAdzanAudioPlaying = false;
 let isMediaElementUnlocked = false;
@@ -407,6 +446,8 @@ export function stopAdzanSequence(): void {
     sharedAdzanAudio.pause();
     sharedAdzanAudio.currentTime = 0;
   }
+  clearMediaSession();
+  releasePlaybackWakeLock();
 }
 
 async function startSharedAdzanPlayback(
@@ -429,6 +470,17 @@ async function startSharedAdzanPlayback(
 
   options?.onPhaseChange?.('adzan');
   isAdzanAudioPlaying = true;
+  acquirePlaybackWakeLock();
+  updateMediaSession({
+    title: 'Kumandang Adzan',
+    artist: 'Luthfi Hijrah',
+    album: 'Pengingat Sholat',
+    isPlaying: true,
+    onStop: () => {
+      stopAdzanSequence();
+      options?.onPhaseChange?.('idle');
+    },
+  });
   audio.volume = 1;
   audio.setAttribute('data-track-url', trackUrl);
   audio.src = trackUrl;
@@ -437,6 +489,8 @@ async function startSharedAdzanPlayback(
 
   audio.onended = () => {
     isAdzanAudioPlaying = false;
+    clearMediaSession();
+    releasePlaybackWakeLock();
     options?.onPhaseChange?.('idle');
     options?.onEnded?.();
   };
@@ -446,6 +500,8 @@ async function startSharedAdzanPlayback(
       return;
     }
     isAdzanAudioPlaying = false;
+    clearMediaSession();
+    releasePlaybackWakeLock();
     options?.onPhaseChange?.('idle');
     options?.onAutoplayBlocked?.();
     options?.onError?.('Gagal memuat berkas suara adzan. Pastikan file audio tersedia.');
@@ -602,6 +658,13 @@ function stopActiveLessonAudio(): void {
       // ignore
     }
   }
+  emitLessonState({ key: null, mode: null, stage: 'idle' });
+  clearMediaSession();
+  releasePlaybackWakeLock();
+}
+
+export function stopAllLessonAudio(): void {
+  stopActiveLessonAudio();
 }
 
 function playLessonChunkViaProxy(text: string, lang: 'ar' | 'id', runId: number): Promise<boolean> {
@@ -678,7 +741,153 @@ function splitShortLessonChunks(text: string, maxLen = 175): string[] {
   return chunks;
 }
 
-export function speakArabicLesson(arabicText: string, phoneticFallback?: string): void {
+function playLessonViaBrowserSpeechAsync(
+  text: string,
+  lang: 'ar' | 'id',
+  fallbackText: string,
+  runId: number,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (
+      runId !== activeLessonRunId ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
+      resolve(false);
+      return;
+    }
+
+    let settled = false;
+    let started = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      globalThis.clearTimeout(startTimer);
+      globalThis.clearTimeout(maxTimer);
+      resolve(ok);
+    };
+
+    const startTimer = globalThis.setTimeout(() => {
+      if (!started) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+        finish(false);
+      }
+    }, 1800);
+
+    const maxTimer = globalThis.setTimeout(
+      () => finish(started),
+      Math.min(45000, Math.max(8000, text.length * 155)),
+    );
+
+    try {
+      window.speechSynthesis.cancel();
+      const voices = window.speechSynthesis.getVoices();
+      const arVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
+      const speakText =
+        lang === 'ar' ? (arVoice ? text : fallbackText || text) : text;
+      const utterance = new SpeechSynthesisUtterance(speakText);
+      if (lang === 'ar' && arVoice) {
+        utterance.voice = arVoice;
+        utterance.lang = arVoice.lang;
+      } else {
+        const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+        if (idVoice) utterance.voice = idVoice;
+        utterance.lang = lang === 'ar' && !fallbackText ? 'ar-SA' : 'id-ID';
+      }
+      utterance.rate = lang === 'ar' ? 0.82 : 0.94;
+      utterance.pitch = 1.0;
+      utterance.onstart = () => {
+        started = true;
+      };
+      utterance.onend = () => finish(true);
+      utterance.onerror = () => finish(false);
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+async function speakLessonSegmentAsync(
+  text: string,
+  lang: 'ar' | 'id',
+  runId: number,
+  fallbackText = '',
+): Promise<boolean> {
+  const cleanText = (text || '').replace(/\s+/g, ' ').trim();
+  const cleanFallback = (fallbackText || '').replace(/\s+/g, ' ').trim();
+  if (!cleanText && !cleanFallback) return false;
+
+  const targetText = cleanText || cleanFallback;
+  const targetLang: 'ar' | 'id' = cleanText ? lang : 'id';
+
+  // 1. Native Android TTS (offline & background-safe with WakeLock)
+  if (isNativeTtsPlatform()) {
+    const chunks = splitShortLessonChunks(targetText, 190);
+    const fallbackChunks = cleanFallback ? splitShortLessonChunks(cleanFallback, 190) : [];
+    let nativeOk = chunks.length > 0;
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (runId !== activeLessonRunId) return false;
+      const res = await speakViaNativeTts(chunks[i], {
+        lang: targetLang === 'ar' ? 'ar-SA' : 'id-ID',
+        rate: targetLang === 'ar' ? 0.84 : 0.94,
+        pitch: 1.0,
+        fallbackText: targetLang === 'ar' ? (fallbackChunks[i] || cleanFallback || undefined) : undefined,
+      });
+      if (!res.ok) {
+        if (res.reason === 'replaced' || res.reason === 'stopped') return false;
+        nativeOk = false;
+        break;
+      }
+    }
+    if (nativeOk) return true;
+  }
+
+  // 2. Server MP3 proxy (/api/tts?lang=ar|id) when online (also cached by SW for offline replay)
+  if (
+    isApiConfiguredForCurrentPlatform() &&
+    (typeof navigator === 'undefined' || navigator.onLine !== false)
+  ) {
+    const chunks = splitShortLessonChunks(targetText, 175);
+    let proxyOk = chunks.length > 0;
+    for (const chunk of chunks) {
+      if (runId !== activeLessonRunId) return false;
+      const ok = await playLessonChunkViaProxy(chunk, targetLang, runId);
+      if (!ok) {
+        proxyOk = false;
+        break;
+      }
+    }
+    if (proxyOk) return true;
+  }
+
+  // 3. Browser Web Speech API fallback (works offline on supported browsers)
+  if (runId !== activeLessonRunId) return false;
+  return playLessonViaBrowserSpeechAsync(targetText, targetLang, cleanFallback, runId);
+}
+
+function waitLessonPause(ms: number, runId: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = globalThis.setTimeout(() => {
+      resolve(runId === activeLessonRunId);
+    }, ms);
+    if (runId !== activeLessonRunId) {
+      globalThis.clearTimeout(timer);
+      resolve(false);
+    }
+  });
+}
+
+export function speakArabicLesson(
+  arabicText: string,
+  phoneticFallback?: string,
+  key?: string,
+  title = 'Bacaan Arab',
+): void {
   if (typeof window === 'undefined') return;
   unlockMobileAudio();
   stopActiveLessonAudio();
@@ -690,73 +899,119 @@ export function speakArabicLesson(arabicText: string, phoneticFallback?: string)
 
   const primaryText = cleanArabic || cleanFallback;
   const primaryLang: 'ar' | 'id' = cleanArabic ? 'ar' : 'id';
+  const mode: LessonAudioMode = primaryLang === 'ar' ? 'arab' : 'meaning';
+
+  emitLessonState({ key: key || null, mode, stage: primaryLang === 'ar' ? 'arab' : 'meaning' });
+  acquirePlaybackWakeLock();
+  updateMediaSession({
+    title,
+    artist: 'Luthfi Hijrah',
+    album: primaryLang === 'ar' ? 'Audio Bacaan Arab' : 'Audio Terjemahan',
+    isPlaying: true,
+    onStop: () => stopActiveLessonAudio(),
+  });
 
   void (async () => {
-    // 1. On Android APK, use native Android TextToSpeech (works offline & online reliably)
-    if (isNativeTtsPlatform()) {
-      const chunks = splitShortLessonChunks(primaryText, 190);
-      const fallbackChunks = cleanFallback ? splitShortLessonChunks(cleanFallback, 190) : [];
-      let nativeOk = chunks.length > 0;
-      for (let i = 0; i < chunks.length; i += 1) {
-        if (runId !== activeLessonRunId) return;
-        const res = await speakViaNativeTts(chunks[i], {
-          lang: primaryLang === 'ar' ? 'ar-SA' : 'id-ID',
-          rate: primaryLang === 'ar' ? 0.84 : 0.94,
-          pitch: 1.0,
-          fallbackText: primaryLang === 'ar' ? (fallbackChunks[i] || cleanFallback || undefined) : undefined,
+    try {
+      const ok = await speakLessonSegmentAsync(
+        primaryText,
+        primaryLang,
+        runId,
+        primaryLang === 'ar' ? cleanFallback : '',
+      );
+      if (!ok && runId === activeLessonRunId) {
+        playSoftReminderChime();
+      }
+    } finally {
+      if (runId === activeLessonRunId) {
+        emitLessonState({ key: null, mode: null, stage: 'idle' });
+        clearMediaSession();
+        releasePlaybackWakeLock();
+      }
+    }
+  })();
+}
+
+export function speakMeaningOnlyLesson(
+  meaningText: string,
+  key?: string,
+  title = 'Terjemahan Bahasa Indonesia',
+): void {
+  speakArabicLesson('', meaningText, key, title);
+}
+
+export function speakArabicAndMeaning(
+  arabicText: string,
+  meaningText: string,
+  phoneticFallback?: string,
+  key?: string,
+  title = 'Bacaan Arab & Terjemahan',
+): void {
+  if (typeof window === 'undefined') return;
+  unlockMobileAudio();
+  stopActiveLessonAudio();
+  const runId = ++activeLessonRunId;
+
+  const cleanArabic = (arabicText || '').replace(/\s+/g, ' ').trim();
+  const cleanMeaning = (meaningText || '').replace(/\s+/g, ' ').trim();
+  const cleanFallback = (phoneticFallback || '').replace(/\s+/g, ' ').trim();
+  if (!cleanArabic && !cleanMeaning && !cleanFallback) return;
+
+  emitLessonState({
+    key: key || null,
+    mode: 'both',
+    stage: cleanArabic || cleanFallback ? 'arab' : 'meaning',
+  });
+  acquirePlaybackWakeLock();
+  updateMediaSession({
+    title,
+    artist: 'Luthfi Hijrah',
+    album: 'Audio Arab & Artinya',
+    isPlaying: true,
+    onStop: () => stopActiveLessonAudio(),
+  });
+
+  void (async () => {
+    try {
+      let playedAnything = false;
+
+      if (cleanArabic || cleanFallback) {
+        const arabOk = await speakLessonSegmentAsync(
+          cleanArabic || cleanFallback,
+          cleanArabic ? 'ar' : 'id',
+          runId,
+          cleanArabic ? cleanFallback : '',
+        );
+        if (arabOk) playedAnything = true;
+      }
+
+      if (runId !== activeLessonRunId) return;
+
+      if (cleanMeaning) {
+        const shouldContinue = await waitLessonPause(cleanArabic || cleanFallback ? 650 : 0, runId);
+        if (!shouldContinue) return;
+        emitLessonState({ key: key || null, mode: 'both', stage: 'meaning' });
+        updateMediaSession({
+          title: `${title} — Artinya`,
+          artist: 'Luthfi Hijrah',
+          album: 'Audio Arab & Artinya',
+          isPlaying: true,
+          onStop: () => stopActiveLessonAudio(),
         });
-        if (!res.ok) {
-          if (res.reason === 'replaced' || res.reason === 'stopped') return;
-          nativeOk = false;
-          break;
-        }
+        const meaningOk = await speakLessonSegmentAsync(cleanMeaning, 'id', runId, '');
+        if (meaningOk) playedAnything = true;
       }
-      if (nativeOk || runId !== activeLessonRunId) return;
-    }
 
-    // 2. Try server MP3 proxy (/api/tts?lang=ar|id) when available
-    if (isApiConfiguredForCurrentPlatform() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-      const chunks = splitShortLessonChunks(primaryText, 175);
-      let proxyOk = chunks.length > 0;
-      for (const chunk of chunks) {
-        if (runId !== activeLessonRunId) return;
-        const ok = await playLessonChunkViaProxy(chunk, primaryLang, runId);
-        if (!ok) {
-          proxyOk = false;
-          break;
-        }
+      if (!playedAnything && runId === activeLessonRunId) {
+        playSoftReminderChime();
       }
-      if (proxyOk || runId !== activeLessonRunId) return;
-    }
-
-    // 3. Fallback to browser Web Speech API
-    if (runId !== activeLessonRunId) return;
-    if ('speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const voices = window.speechSynthesis.getVoices();
-        const arVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ar'));
-        const speakText =
-          primaryLang === 'ar' ? (arVoice ? primaryText : cleanFallback || primaryText) : primaryText;
-        const utterance = new SpeechSynthesisUtterance(speakText);
-        if (primaryLang === 'ar' && arVoice) {
-          utterance.voice = arVoice;
-          utterance.lang = arVoice.lang;
-        } else {
-          const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
-          if (idVoice) utterance.voice = idVoice;
-          utterance.lang = primaryLang === 'ar' && !cleanFallback ? 'ar-SA' : 'id-ID';
-        }
-        utterance.rate = primaryLang === 'ar' ? 0.82 : 0.94;
-        utterance.pitch = 1.0;
-        window.speechSynthesis.speak(utterance);
-        return;
-      } catch {
-        // ignore and chime below
+    } finally {
+      if (runId === activeLessonRunId) {
+        emitLessonState({ key: null, mode: null, stage: 'idle' });
+        clearMediaSession();
+        releasePlaybackWakeLock();
       }
     }
-
-    playSoftReminderChime();
   })();
 }
 

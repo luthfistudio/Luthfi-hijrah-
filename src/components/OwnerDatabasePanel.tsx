@@ -391,6 +391,7 @@ export const OwnerDatabasePanel: React.FC = () => {
       await saveGlobalConfig({
         appName: DEFAULT_APP_CONFIG.appName,
         appTagline: DEFAULT_APP_CONFIG.appTagline,
+        appLogoUrl: DEFAULT_APP_CONFIG.appLogoUrl,
         themeId: DEFAULT_APP_CONFIG.themeId,
         fontId: DEFAULT_APP_CONFIG.fontId,
         donationEnabled: DEFAULT_APP_CONFIG.donationEnabled,
@@ -446,9 +447,17 @@ export const OwnerDatabasePanel: React.FC = () => {
         clean.qrisImageUrl = config.qrisImageUrl;
       }
 
+      if (
+        typeof candidate.appLogoUrl === 'string' &&
+        candidate.appLogoUrl.startsWith('[')
+      ) {
+        clean.appLogoUrl = config.appLogoUrl;
+      }
+
       await saveGlobalConfig({
         appName: clean.appName,
         appTagline: clean.appTagline,
+        appLogoUrl: clean.appLogoUrl,
         themeId: clean.themeId,
         fontId: clean.fontId,
         donationEnabled: clean.donationEnabled,
