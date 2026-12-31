@@ -22,6 +22,7 @@ import {
 } from '../lib/apiClient';
 import { isNativeMobileApp } from '../lib/nativeAdzanScheduler';
 import { AppBrandLogo } from './AppBrandLogo';
+import { CreatorCopyright } from './CreatorCopyright';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const AuthGate: React.FC = () => {
@@ -662,6 +663,8 @@ export const AuthGate: React.FC = () => {
                   </button>
                 </div>
               )}
+
+              <CreatorCopyright variant="compact" />
             </div>
           </div>
         </div>

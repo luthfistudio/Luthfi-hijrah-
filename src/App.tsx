@@ -20,6 +20,7 @@ import {
 import { AppBrandLogo } from './components/AppBrandLogo';
 import { AuthGate } from './components/AuthGate';
 import { AuthModal } from './components/AuthModal';
+import { CreatorCopyright } from './components/CreatorCopyright';
 import { DonationPanel } from './components/DonationPanel';
 import { HadithDoaPanel } from './components/HadithDoaPanel';
 import { HijriCalendarPanel } from './components/HijriCalendarPanel';
@@ -729,15 +730,16 @@ export default function App() {
     user,
   ]);
 
-  // 1. Brief splash screen
+  // 1. 10-second branded splash screen
   if (showSplash) {
-    return <SplashLoader onComplete={handleSplashComplete} durationSeconds={2.5} />;
+    return <SplashLoader onComplete={handleSplashComplete} durationSeconds={10} />;
   }
 
   // 2. Auth readiness spinner
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#022C22] flex items-center justify-center px-6 text-amber-100">
+      <div className="min-h-screen bg-[#022C22] flex flex-col items-center justify-between px-6 py-10 text-amber-100">
+        <div />
         <div className="flex flex-col items-center text-center space-y-3">
           <AppBrandLogo
             logoUrl={config.appLogoUrl}
@@ -748,6 +750,7 @@ export default function App() {
           <p className="font-display text-3xl font-bold">{config.appName}</p>
           <p className="text-xs text-emerald-100/75">Memeriksa sesi akun...</p>
         </div>
+        <CreatorCopyright variant="splash" className="w-full max-w-md" />
       </div>
     );
   }
@@ -1086,11 +1089,14 @@ export default function App() {
         )}
       </main>
 
-      {/* Quiet Editorial Footer */}
-      <footer className="mx-auto max-w-6xl border-t border-emerald-900/10 px-4 py-6 sm:px-6 text-xs text-emerald-900/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <p>© {new Date().getFullYear()} {config.appName} · Aplikasi Ibadah &amp; Al-Qur&apos;an PWA</p>
-        <p>
-          Masuk sebagai {user.username ? `@${user.username}` : user.displayName}
+      {/* Quiet Editorial Copyright Footer (visible at bottom of every tab) */}
+      <footer className="mx-auto max-w-6xl border-t border-emerald-900/12 px-4 py-6 sm:px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-center sm:text-left">
+        <CreatorCopyright variant="footer" />
+        <p className="text-[11px] text-emerald-900/55">
+          Masuk sebagai{' '}
+          <span className="font-semibold text-emerald-900/75">
+            {user.username ? `@${user.username}` : user.displayName}
+          </span>
           {isOwner ? ' · Owner · Tersinkron Database' : ''}
         </p>
       </footer>
