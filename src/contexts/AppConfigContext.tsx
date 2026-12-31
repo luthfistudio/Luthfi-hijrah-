@@ -26,10 +26,25 @@ import { db } from '../lib/firebase';
 import { setCustomNoticeAudioText } from '../lib/notifications';
 
 const STORAGE_KEY = 'luthfi_hijrah_global_config';
+const COLOR_MODE_KEY = 'ayo_hijrah_user_color_mode';
+
+export type UserColorMode = 'light' | 'dark' | null;
+
+function readCachedColorMode(): UserColorMode {
+  try {
+    const raw = localStorage.getItem(COLOR_MODE_KEY);
+    if (raw === 'light' || raw === 'dark') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
 
 interface AppConfigContextValue {
   config: AppGlobalConfig;
   configLoaded: boolean;
+  isDarkMode: boolean;
+  toggleColorMode: () => void;
   leaderboard: LeaderboardRow[];
   totalVerifiedDonation: number;
   saveGlobalConfig: (partial: Partial<AppGlobalConfig>) => Promise<{
@@ -86,19 +101,50 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { firebaseUser, isOwner, user } = useAuth();
   const [config, setConfig] = useState<AppGlobalConfig>(() => readCachedConfig());
   const [configLoaded, setConfigLoaded] = useState(false);
+  const [userColorMode, setUserColorMode] = useState<UserColorMode>(() => readCachedColorMode());
 
   const [firestoreBoard, setFirestoreBoard] = useState<DonorBoardEntry[]>([]);
   const [serverBoard, setServerBoard] = useState<DonorBoardEntry[]>([]);
 
-  // Apply theme, font, notice audio wording, document.title & meta tags whenever config updates
+  const effectiveThemeId =
+    userColorMode === 'dark'
+      ? 'midnight'
+      : userColorMode === 'light'
+        ? config.themeId === 'midnight'
+          ? 'emerald'
+          : config.themeId
+        : config.themeId;
+
+  const isDarkMode = effectiveThemeId === 'midnight';
+
+  const toggleColorMode = useCallback(() => {
+    setUserColorMode((prev) => {
+      const currentlyDark =
+        prev === 'dark'
+          ? true
+          : prev === 'light'
+            ? false
+            : config.themeId === 'midnight';
+      const next: UserColorMode = currentlyDark ? 'light' : 'dark';
+      try {
+        localStorage.setItem(COLOR_MODE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, [config.themeId]);
+
+  // Apply theme, font, notice audio wording, document.title & meta tags whenever config or user color mode updates
   useEffect(() => {
-    applyAppThemeAndBrand(config);
+    applyAppThemeAndBrand({ ...config, themeId: effectiveThemeId });
     setCustomAdzanIntroText(config.adzanIntroText);
     setCustomNoticeAudioText({
       brandSuffix: config.noticeBrandSuffix,
       introPrefix: config.noticeIntroPrefix,
+      logoUrl: config.appLogoUrl,
     });
-  }, [config]);
+  }, [config, effectiveThemeId]);
 
   const mergeIncomingConfig = useCallback((incoming: AppGlobalConfig) => {
     setConfig((prev) => {
@@ -358,6 +404,8 @@ export const AppConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       value={{
         config,
         configLoaded,
+        isDarkMode,
+        toggleColorMode,
         leaderboard,
         totalVerifiedDonation,
         saveGlobalConfig,
@@ -376,6 +424,8 @@ export function useAppConfig(): AppConfigContextValue {
     return {
       config: DEFAULT_APP_CONFIG,
       configLoaded: false,
+      isDarkMode: false,
+      toggleColorMode: () => {},
       leaderboard: [],
       totalVerifiedDonation: 0,
       saveGlobalConfig: async () => ({ savedToFirestore: false, savedToServer: false }),

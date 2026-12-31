@@ -128,6 +128,10 @@ public final class IslamicWidgetHelper {
     for (int id : quranIds) {
       QuranWidgetProvider.updateAppWidget(ctx, manager, id);
     }
+    int[] pegonIds = manager.getAppWidgetIds(new ComponentName(ctx, PegonWidgetProvider.class));
+    for (int id : pegonIds) {
+      PegonWidgetProvider.updateAppWidget(ctx, manager, id);
+    }
   }
 
   public static void scheduleDailyRefresh(Context ctx) {

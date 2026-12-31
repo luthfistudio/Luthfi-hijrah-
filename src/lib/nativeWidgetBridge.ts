@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { CityOption } from '../data/cities';
 
-export type NativeWidgetKind = 'adzan' | 'calendar' | 'daily' | 'qibla' | 'quran';
+export type NativeWidgetKind = 'adzan' | 'calendar' | 'daily' | 'qibla' | 'quran' | 'pegon';
 
 export interface NativeWidgetStatus {
   isNativeAndroid: boolean;
@@ -13,6 +13,7 @@ export interface NativeWidgetStatus {
   dailyCount?: number;
   qiblaCount?: number;
   quranCount?: number;
+  pegonCount?: number;
 }
 
 export interface PinWidgetResult {
@@ -51,6 +52,7 @@ interface WidgetBridgePlugin {
     dailyCount?: number;
     qiblaCount?: number;
     quranCount?: number;
+    pegonCount?: number;
   }>;
   pinWidget(options: { kind: NativeWidgetKind }): Promise<{
     requested: boolean;
@@ -151,6 +153,7 @@ export async function getNativeWidgetStatus(): Promise<NativeWidgetStatus> {
       dailyCount: res?.dailyCount,
       qiblaCount: res?.qiblaCount,
       quranCount: res?.quranCount,
+      pegonCount: res?.pegonCount,
     };
   } catch {
     return { isNativeAndroid: true, supported: false, canPin: false };

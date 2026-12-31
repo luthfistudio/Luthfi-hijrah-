@@ -169,11 +169,14 @@ public class ReminderPlaybackService extends Service {
         .setOnlyAlertOnce(true)
         .setOngoing(true);
 
-    int iconRes = resolveReactionDrawable(this, reaction);
-    if (iconRes != 0) {
+    try {
+      builder.setLargeIcon(
+          BitmapFactory.decodeResource(getResources(), R.drawable.notif_logo_ayo_hijrah));
+    } catch (Exception ignored) {
       try {
-        builder.setLargeIcon(BitmapFactory.decodeResource(getResources(), iconRes));
-      } catch (Exception ignored) {
+        builder.setLargeIcon(
+            BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_round));
+      } catch (Exception ignored2) {
       }
     }
 

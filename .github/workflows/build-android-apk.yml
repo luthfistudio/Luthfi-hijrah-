@@ -90,6 +90,7 @@ jobs:
           test -s android/app/src/main/res/raw/adzan_alarm.mp3
           test -s android/app/src/main/res/raw/bedug_pattern.wav
           test -s android/app/src/main/res/drawable/ic_stat_adzan.png
+          test -s android/app/src/main/res/drawable-nodpi/notif_logo_ayo_hijrah.png
           test -s android/app/proguard-rules.pro
           ls android/app/src/main/assets/public/assets/index-*.js >/dev/null
           ls -la android/app/src/main/res/drawable-nodpi/widget_preview_*.png

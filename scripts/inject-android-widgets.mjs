@@ -976,6 +976,8 @@ const widgetReceiversXml = `
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_SURAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_AYAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_TOGGLE_AUDIO" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_STOP_AUDIO" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -986,6 +988,29 @@ const widgetReceiversXml = `
             android:name="com.luthfihijrah.app.widgets.QuranWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <service
+            android:name="com.luthfihijrah.app.widgets.QuranAudioWidgetService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name="com.luthfihijrah.app.widgets.PegonWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Pegon &amp; Huruf Gundul · Ayo Hijrah">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_PEGON_NEXT" />
+                <action android:name="com.luthfihijrah.app.ACTION_PEGON_TOGGLE_HARAKAT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pegon_info" />
+        </receiver>
 
         <receiver
             android:name="com.luthfihijrah.app.widgets.WidgetRefreshReceiver"
@@ -1035,6 +1060,8 @@ const quranReceiverXml = `
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_SURAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_PREV_AYAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_TOGGLE_AUDIO" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_STOP_AUDIO" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -1188,6 +1215,46 @@ if (!manifest.includes('ReminderPlaybackService')) {
   manifest = manifest.replace('</application>', `${reminderComponentsXml}\n    </application>`);
 }
 
+if (!manifest.includes('ACTION_QURAN_TOGGLE_AUDIO')) {
+  manifest = manifest.replace(
+    '<action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />',
+    '<action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />\n                <action android:name="com.luthfihijrah.app.ACTION_QURAN_TOGGLE_AUDIO" />\n                <action android:name="com.luthfihijrah.app.ACTION_QURAN_STOP_AUDIO" />',
+  );
+}
+
+if (!manifest.includes('QuranAudioWidgetService')) {
+  const quranAudioServiceXml = `
+        <service
+            android:name="com.luthfihijrah.app.widgets.QuranAudioWidgetService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+`;
+  manifest = manifest.replace('</application>', `${quranAudioServiceXml}\n    </application>`);
+}
+
+if (!manifest.includes('PegonWidgetProvider')) {
+  const pegonReceiverXml = `
+        <receiver
+            android:name="com.luthfihijrah.app.widgets.PegonWidgetProvider"
+            android:enabled="true"
+            android:exported="true"
+            android:label="Pegon &amp; Huruf Gundul · Ayo Hijrah">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.luthfihijrah.app.ACTION_PEGON_NEXT" />
+                <action android:name="com.luthfihijrah.app.ACTION_PEGON_TOGGLE_HARAKAT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pegon_info" />
+        </receiver>
+`;
+  manifest = manifest.replace('</application>', `${pegonReceiverXml}\n    </application>`);
+}
+
 // Ensure launcher icon, roundIcon & label always point to Ayo Hijrah adaptive mipmaps and strings
 if (!manifest.includes('android:icon="@mipmap/ic_launcher"')) {
   manifest = manifest.replace(
@@ -1218,6 +1285,8 @@ if (
   !verifyManifest.includes('QiblaCompassService') ||
   !verifyManifest.includes('QuranWidgetProvider') ||
   !verifyManifest.includes('QuranWidgetService') ||
+  !verifyManifest.includes('QuranAudioWidgetService') ||
+  !verifyManifest.includes('PegonWidgetProvider') ||
   !verifyManifest.includes('AdzanAlarmReceiver') ||
   !verifyManifest.includes('AdzanPlaybackService') ||
   !verifyManifest.includes('ReminderAlarmReceiver') ||
@@ -1325,6 +1394,7 @@ const verifyFiles = [
   path.join(androidMain, 'res', 'mipmap-xxxhdpi', 'ic_launcher_foreground.png'),
   path.join(androidMain, 'res', 'mipmap-xxxhdpi', 'ic_launcher_round.png'),
   path.join(androidMain, 'res', 'drawable', 'splash.png'),
+  path.join(androidMain, 'res', 'drawable-nodpi', 'widget_preview_pegon.png'),
 ];
 for (const vf of verifyFiles) {
   if (!fs.existsSync(vf)) {
@@ -1333,4 +1403,4 @@ for (const vf of verifyFiles) {
   }
 }
 
-console.log('Injected 5 native widgets, Ayo Hijrah adaptive launcher icons & app_name, splash, full-screen/exact alarm permissions, ProGuard rules & release signing config.');
+console.log('Injected 6 native widgets (incl. Pegon Gundul & Quran Murottal Audio), Ayo Hijrah adaptive launcher icons & app_name, splash, full-screen/exact alarm permissions, ProGuard rules & release signing config.');

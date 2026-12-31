@@ -12,13 +12,18 @@ import { AudioActionButtons } from './AudioActionButtons';
 import { MascotSticker } from './MascotSticker';
 import { PegonLearningSection } from './PegonLearningSection';
 
-type MengajiTab = 'iqra' | 'hijaiyah' | 'tajwid' | 'pegon';
+export type MengajiTab = 'iqra' | 'hijaiyah' | 'tajwid' | 'pegon';
 type HarakatMode = 'asli' | 'fathah' | 'kasrah' | 'dhammah' | 'fathatain' | 'kasratain' | 'dhammatain';
 
 const IQRA_DONE_KEY = 'luthfi_hijrah_iqra_done';
 
-export const MengajiPanel: React.FC = () => {
-  const [tab, setTab] = useState<MengajiTab>('iqra');
+interface MengajiPanelProps {
+  initialTab?: MengajiTab;
+  initialTabSeq?: number;
+}
+
+export const MengajiPanel: React.FC<MengajiPanelProps> = ({ initialTab, initialTabSeq }) => {
+  const [tab, setTab] = useState<MengajiTab>(initialTab || 'iqra');
   const [harakat, setHarakat] = useState<HarakatMode>('fathah');
   const [activeJilid, setActiveJilid] = useState<number>(1);
   const [activeChapterIdx, setActiveChapterIdx] = useState<number>(0);
@@ -32,6 +37,12 @@ export const MengajiPanel: React.FC = () => {
       return {};
     }
   });
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab, initialTabSeq]);
 
   useEffect(() => {
     setActiveChapterIdx(0);

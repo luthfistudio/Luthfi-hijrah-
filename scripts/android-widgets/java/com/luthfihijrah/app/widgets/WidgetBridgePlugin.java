@@ -86,6 +86,7 @@ public class WidgetBridgePlugin extends Plugin {
     int dailyCount = manager.getAppWidgetIds(new ComponentName(ctx, DailyVerseWidgetProvider.class)).length;
     int qiblaCount = manager.getAppWidgetIds(new ComponentName(ctx, QiblaWidgetProvider.class)).length;
     int quranCount = manager.getAppWidgetIds(new ComponentName(ctx, QuranWidgetProvider.class)).length;
+    int pegonCount = manager.getAppWidgetIds(new ComponentName(ctx, PegonWidgetProvider.class)).length;
 
     JSObject res = new JSObject();
     res.put("supported", true);
@@ -96,6 +97,7 @@ public class WidgetBridgePlugin extends Plugin {
     res.put("dailyCount", dailyCount);
     res.put("qiblaCount", qiblaCount);
     res.put("quranCount", quranCount);
+    res.put("pegonCount", pegonCount);
     call.resolve(res);
   }
 
@@ -119,6 +121,9 @@ public class WidgetBridgePlugin extends Plugin {
     } else if ("quran".equals(kind)) {
       providerClass = QuranWidgetProvider.class;
       reqCode = 4505;
+    } else if ("pegon".equals(kind)) {
+      providerClass = PegonWidgetProvider.class;
+      reqCode = 4506;
     } else {
       providerClass = AdzanWidgetProvider.class;
       reqCode = 4501;

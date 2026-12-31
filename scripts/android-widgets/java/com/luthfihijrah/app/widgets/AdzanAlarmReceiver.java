@@ -186,11 +186,11 @@ public class AdzanAlarmReceiver extends BroadcastReceiver {
 
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
+            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.notif_logo_ayo_hijrah));
       } catch (Exception ignored) {
         try {
           builder.setLargeIcon(
-              BitmapFactory.decodeResource(ctx.getResources(), R.drawable.reaction_adzan));
+              BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
         } catch (Exception ignored2) {
         }
       }

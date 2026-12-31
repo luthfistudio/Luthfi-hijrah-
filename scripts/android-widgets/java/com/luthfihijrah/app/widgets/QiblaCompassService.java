@@ -236,8 +236,13 @@ public class QiblaCompassService extends Service implements SensorEventListener 
 
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(getResources(), R.drawable.reaction_thinking));
+            BitmapFactory.decodeResource(getResources(), R.drawable.notif_logo_ayo_hijrah));
       } catch (Exception ignored) {
+        try {
+          builder.setLargeIcon(
+              BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_round));
+        } catch (Exception ignored2) {
+        }
       }
 
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

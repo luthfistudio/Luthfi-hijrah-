@@ -10,9 +10,11 @@ import {
   HandHeart,
   HeartHandshake,
   LayoutGrid,
+  Moon,
   ScrollText,
   ShieldCheck,
   Sparkles,
+  Sun,
   User,
   Wallet,
   X,
@@ -25,7 +27,7 @@ import { DonationPanel } from './components/DonationPanel';
 import { HadithDoaPanel } from './components/HadithDoaPanel';
 import { HijriCalendarPanel } from './components/HijriCalendarPanel';
 import { KisahNabiPanel } from './components/KisahNabiPanel';
-import { MengajiPanel } from './components/MengajiPanel';
+import { MengajiPanel, type MengajiTab } from './components/MengajiPanel';
 import { OwnerPanel, type OwnerTab } from './components/OwnerPanel';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PraktekIbadahPanel } from './components/PraktekIbadahPanel';
@@ -100,7 +102,7 @@ function formatHHMM(date: Date, timeZone: string): string {
 
 export default function App() {
   const { user, authReady, isOwner, canOpenOwnerPanel, lastRead } = useAuth();
-  const { config } = useAppConfig();
+  const { config, isDarkMode, toggleColorMode } = useAppConfig();
   const [showSplash, setShowSplash] = useState(true);
   const [section, setSection] = useState<TopSection>('sholat');
   const [ownerTab, setOwnerTab] = useState<OwnerTab>('tampilan');
@@ -108,6 +110,10 @@ export default function App() {
   const [ibadahTool, setIbadahTool] = useState<IbadahSubTool>('praktek');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [quranJumpTarget, setQuranJumpTarget] = useState<QuranJumpTarget | null>(null);
+  const [mengajiTarget, setMengajiTarget] = useState<{ tab: MengajiTab; seq: number }>({
+    tab: 'iqra',
+    seq: 0,
+  });
 
   const handleNavigateOwnerAlert = useCallback((target: 'donasi' | 'pengguna') => {
     setOwnerTab(target);
@@ -824,50 +830,65 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: PWA Install + Owner-Only Panel stacked clearly above Signed-in Name */}
+          {/* Zone 3: PWA Install + Dark/Light Mode Toggle + Owner Panel stacked above Signed-in Name */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton />
-            <div className="flex flex-col items-end justify-center gap-0.5 shrink-0">
-              {canOpenOwnerPanel && (
-                <button
-                  type="button"
-                  onClick={() => setSection('owner')}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold leading-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    section === 'owner'
-                      ? 'bg-amber-500 text-emerald-950'
-                      : 'border border-amber-500/60 bg-amber-100 text-emerald-950 hover:bg-amber-200'
-                  }`}
-                >
-                  <ShieldCheck className="h-3 w-3 text-amber-800 shrink-0" />
-                  <span>Panel Owner</span>
-                  {ownerAlerts.unreadCount > 0 && (
-                    <span className="ml-0.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
-                      {ownerAlerts.unreadCount}
-                    </span>
-                  )}
-                </button>
-              )}
+            <div className="flex items-end gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  canOpenOwnerPanel ? 'min-h-[30px] py-1' : 'min-h-[38px] py-2'
-                }`}
+                onClick={toggleColorMode}
+                aria-label={isDarkMode ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'}
+                title={isDarkMode ? 'Mode Terang' : 'Mode Gelap'}
+                className={`inline-flex items-center justify-center rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                  isDarkMode
+                    ? 'border-amber-400/50 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25'
+                    : 'border-emerald-900/15 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
+                } ${canOpenOwnerPanel ? 'h-[30px] w-[30px]' : 'h-[38px] w-[38px]'}`}
               >
-                {user.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName}
-                    referrerPolicy="no-referrer"
-                    className="h-5 w-5 rounded-full object-cover border border-amber-400/70 shrink-0"
-                  />
-                ) : (
-                  <User className="h-3.5 w-3.5" />
-                )}
-                <span className="max-w-[96px] sm:max-w-[130px] truncate">
-                  {user.username ? `@${user.username}` : user.displayName}
-                </span>
+                {isDarkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
+              <div className="flex flex-col items-end justify-center gap-0.5 shrink-0">
+                {canOpenOwnerPanel && (
+                  <button
+                    type="button"
+                    onClick={() => setSection('owner')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold leading-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      section === 'owner'
+                        ? 'bg-amber-500 text-emerald-950'
+                        : 'border border-amber-500/60 bg-amber-100 text-emerald-950 hover:bg-amber-200'
+                    }`}
+                  >
+                    <ShieldCheck className="h-3 w-3 text-amber-800 shrink-0" />
+                    <span>Panel Owner</span>
+                    {ownerAlerts.unreadCount > 0 && (
+                      <span className="ml-0.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold text-white">
+                        {ownerAlerts.unreadCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-[#044E3B] px-3 sm:px-3.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    canOpenOwnerPanel ? 'min-h-[30px] py-1' : 'min-h-[38px] py-2'
+                  }`}
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-5 w-5 rounded-full object-cover border border-amber-400/70 shrink-0"
+                    />
+                  ) : (
+                    <User className="h-3.5 w-3.5" />
+                  )}
+                  <span className="max-w-[84px] sm:max-w-[130px] truncate">
+                    {user.username ? `@${user.username}` : user.displayName}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1000,12 +1021,18 @@ export default function App() {
             onUpdateReminders={handleUpdateReminders}
             onOpenIbadahTool={handleOpenIbadahTool}
             onOpenQuranSurah={handleOpenQuranSurah}
+            onOpenMengajiTab={(tab) => {
+              setMengajiTarget((prev) => ({ tab, seq: prev.seq + 1 }));
+              setSection('mengaji');
+            }}
           />
         )}
 
         {section === 'quran' && <QuranReaderPanel jumpTarget={quranJumpTarget} />}
 
-        {section === 'mengaji' && <MengajiPanel />}
+        {section === 'mengaji' && (
+          <MengajiPanel initialTab={mengajiTarget.tab} initialTabSeq={mengajiTarget.seq} />
+        )}
 
         {section === 'ibadah' && (
           <div className="space-y-6">

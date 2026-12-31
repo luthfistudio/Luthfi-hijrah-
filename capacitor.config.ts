@@ -11,7 +11,7 @@ const config: CapacitorConfig = {
   plugins: {
     LocalNotifications: {
       smallIcon: 'ic_stat_adzan',
-      iconColor: '#044E3B',
+      iconColor: '#073622',
       sound: 'adzan_alarm.mp3',
       presentationOptions: ['badge', 'sound', 'banner', 'list'],
     },

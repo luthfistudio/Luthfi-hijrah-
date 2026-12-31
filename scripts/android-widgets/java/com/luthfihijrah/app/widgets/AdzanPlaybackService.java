@@ -224,11 +224,11 @@ public class AdzanPlaybackService extends Service {
 
     try {
       builder.setLargeIcon(
-          BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_round));
+          BitmapFactory.decodeResource(getResources(), R.drawable.notif_logo_ayo_hijrah));
     } catch (Exception ignored) {
       try {
         builder.setLargeIcon(
-            BitmapFactory.decodeResource(getResources(), R.drawable.reaction_adzan));
+            BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_round));
       } catch (Exception ignored2) {
       }
     }

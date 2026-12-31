@@ -11,14 +11,21 @@ import {
   Compass,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   Languages,
   Maximize2,
   Minimize2,
+  Pause,
   Pin,
+  Play,
   RefreshCw,
   ScrollText,
+  Shuffle,
   Smartphone,
+  Square,
   Type,
+  Volume2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { CityOption } from '../data/cities';
@@ -53,6 +60,25 @@ import {
   saveSurahOffline,
   type QuranAyah,
 } from '../lib/offlineQuran';
+import {
+  PEGON_GUNDUL_DRILL_GROUPS,
+  transliterateLatinToPegonMode,
+  type PegonConverterMode,
+} from '../data/pegonData';
+import { speakArabicLesson } from '../lib/audioEngine';
+import {
+  acquirePlaybackWakeLock,
+  clearMediaSession,
+  releasePlaybackWakeLock,
+  setMediaSessionPlaybackState,
+  updateMediaSession,
+} from '../lib/backgroundAudioKeepAlive';
+import {
+  getAyahAudioUrl,
+  getBasmallahAudioUrl,
+  getQuranQariOption,
+  QURAN_QARI_OPTIONS,
+} from '../lib/quranAudio';
 import { MascotSticker } from './MascotSticker';
 
 export interface WidgetPrayerEntry {
@@ -73,7 +99,17 @@ interface HomeWidgetsBoardProps {
   gpsLoading: boolean;
   onOpenIbadahTool?: (tool: 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat') => void;
   onOpenQuranSurah?: (surahNumber: number, ayahNumber?: number) => void;
+  onOpenPegon?: () => void;
 }
+
+const ALL_PEGON_GUNDUL_DRILLS = PEGON_GUNDUL_DRILL_GROUPS.flatMap((grp) => grp.items);
+
+const PEGON_WIDGET_SAMPLES = [
+  'ngaji bareng guru',
+  'sapa sabar slamet',
+  'utawi iman iku nur',
+  'ilmu manfaat',
+] as const;
 
 const QUICK_SURAH_SHORTCUTS = [
   { number: 1, label: 'Al-Fatihah' },
@@ -160,6 +196,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   gpsLoading,
   onOpenIbadahTool,
   onOpenQuranSurah,
+  onOpenPegon,
 }) => {
   const { lastRead, saveLastRead } = useAuth();
   const dateKey = getLocalDateKey(now);
@@ -195,6 +232,30 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
   const [readerFontScale, setReaderFontScale] = useState<'normal' | 'large' | 'xlarge'>('large');
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
   const widgetInlineScrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Quran Murottal Audio player right inside Widget & Full-Screen reader
+  const [murottalQariId, setMurottalQariId] = useState<string>('05');
+  const [murottalActiveSurah, setMurottalActiveSurah] = useState<number | null>(null);
+  const [murottalPlayingAyah, setMurottalPlayingAyah] = useState<number | 'basmallah' | null>(null);
+  const [murottalPaused, setMurottalPaused] = useState<boolean>(false);
+  const [murottalMode, setMurottalMode] = useState<'idle' | 'single' | 'full'>('idle');
+  const [murottalError, setMurottalError] = useState<string>('');
+  const murottalAudioRef = useRef<HTMLAudioElement | null>(null);
+  const murottalModeRef = useRef<'idle' | 'single' | 'full'>('idle');
+  const murottalQariRef = useRef<string>('05');
+  const murottalActiveSurahRef = useRef<number | null>(null);
+  const murottalAyahsRef = useRef<QuranAyah[]>([]);
+  const murottalRunIdRef = useRef<number>(0);
+  murottalQariRef.current = murottalQariId;
+
+  // Widget 6: Pegon & Huruf Gundul state
+  const [pegonWidgetTab, setPegonWidgetTab] = useState<'latihan' | 'konverter'>('latihan');
+  const [pegonDrillIdx, setPegonDrillIdx] = useState<number>(0);
+  const [pegonPeekHarakat, setPegonPeekHarakat] = useState<boolean>(false);
+  const [pegonShowAnswer, setPegonShowAnswer] = useState<boolean>(false);
+  const [pegonInput, setPegonInput] = useState<string>('ngaji bareng guru');
+  const [pegonConverterMode, setPegonConverterMode] = useState<PegonConverterMode>('gundul-murni');
+  const [pegonCopied, setPegonCopied] = useState<boolean>(false);
 
   const hasAbsoluteRef = useRef<boolean>(false);
   const smoothedHeadingRef = useRef<number | null>(null);
@@ -245,11 +306,191 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
     }
   }, []);
 
+  const stopMurottal = useCallback(() => {
+    murottalRunIdRef.current += 1;
+    if (murottalAudioRef.current) {
+      murottalAudioRef.current.onended = null;
+      murottalAudioRef.current.onerror = null;
+      murottalAudioRef.current.pause();
+      murottalAudioRef.current.src = '';
+    }
+    murottalModeRef.current = 'idle';
+    murottalActiveSurahRef.current = null;
+    setMurottalMode('idle');
+    setMurottalActiveSurah(null);
+    setMurottalPlayingAyah(null);
+    setMurottalPaused(false);
+    setMurottalError('');
+    releasePlaybackWakeLock();
+    clearMediaSession();
+  }, []);
+
+  const toggleMurottalPause = useCallback(() => {
+    const audio = murottalAudioRef.current;
+    if (!audio || murottalModeRef.current === 'idle') return;
+    if (audio.paused) {
+      void audio.play().catch(() => {
+        setMurottalError('Gagal melanjutkan audio Murottal. Periksa koneksi internet Anda.');
+      });
+      setMurottalPaused(false);
+      setMediaSessionPlaybackState('playing');
+    } else {
+      audio.pause();
+      setMurottalPaused(true);
+      setMediaSessionPlaybackState('paused');
+    }
+  }, []);
+
+  const playMurottalStream = useCallback(
+    (
+      url: string,
+      surahNum: number,
+      ayahTarget: number | 'basmallah',
+      mode: 'single' | 'full',
+      onEnded: () => void,
+    ) => {
+      stopIndonesianMeaningAudio();
+      const runId = ++murottalRunIdRef.current;
+      const surahMeta = QURAN_SURAHS.find((s) => s.number === surahNum);
+      const qari = getQuranQariOption(murottalQariRef.current);
+
+      if (!murottalAudioRef.current) {
+        murottalAudioRef.current = new Audio();
+        murottalAudioRef.current.preload = 'auto';
+      }
+      const audio = murottalAudioRef.current;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+
+      murottalModeRef.current = mode;
+      murottalActiveSurahRef.current = surahNum;
+      setMurottalMode(mode);
+      setMurottalActiveSurah(surahNum);
+      setMurottalPlayingAyah(ayahTarget);
+      setMurottalPaused(false);
+      setMurottalError('');
+
+      if (typeof ayahTarget === 'number') {
+        const inlineEl = document.getElementById(`inline-widget-ayah-${surahNum}-${ayahTarget}`);
+        const readerEl = document.getElementById(`widget-ayah-${ayahTarget}`);
+        if (readerEl) {
+          readerEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else if (inlineEl) {
+          inlineEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+
+      acquirePlaybackWakeLock();
+      const label =
+        ayahTarget === 'basmallah'
+          ? `Basmallah · QS. ${surahMeta?.nameLatin || surahNum}`
+          : `QS. ${surahMeta?.nameLatin || surahNum} · Ayat ${ayahTarget}`;
+      updateMediaSession({
+        title: label,
+        artist: `Murottal · ${qari.name}`,
+        album: 'Ayo Hijrah',
+        isPlaying: true,
+        onPlay: () => {
+          if (murottalAudioRef.current?.paused) {
+            void murottalAudioRef.current.play().catch(() => {});
+            setMurottalPaused(false);
+            setMediaSessionPlaybackState('playing');
+          }
+        },
+        onPause: () => {
+          murottalAudioRef.current?.pause();
+          setMurottalPaused(true);
+          setMediaSessionPlaybackState('paused');
+        },
+        onStop: () => stopMurottal(),
+      });
+      setMediaSessionPlaybackState('playing');
+
+      audio.src = url;
+      audio.onended = () => {
+        if (murottalRunIdRef.current !== runId) return;
+        onEnded();
+      };
+      audio.onerror = () => {
+        if (murottalRunIdRef.current !== runId) return;
+        setMurottalError('Audio Murottal gagal dimuat. Pastikan koneksi internet aktif lalu coba lagi.');
+        setMurottalPaused(true);
+        setMediaSessionPlaybackState('paused');
+      };
+      void audio.play().catch(() => {
+        if (murottalRunIdRef.current !== runId) return;
+        setMurottalError('Ketuk tombol Putar sekali lagi untuk memulai audio Murottal.');
+        setMurottalPaused(true);
+        setMediaSessionPlaybackState('paused');
+      });
+    },
+    [stopMurottal],
+  );
+
+  const playAyahMurottal = useCallback(
+    (surahNum: number, ayahsList: QuranAyah[], ayahNum: number, mode: 'single' | 'full') => {
+      if (ayahsList.length === 0) {
+        setMurottalError('Ayat surah ini belum selesai dimuat.');
+        return;
+      }
+      const ayahObj = ayahsList.find((a) => a.nomorAyat === ayahNum);
+      if (!ayahObj) {
+        stopMurottal();
+        return;
+      }
+      murottalAyahsRef.current = ayahsList;
+      const qari = getQuranQariOption(murottalQariRef.current);
+      const url = getAyahAudioUrl(
+        surahNum,
+        ayahObj.nomorAyat,
+        qari.slug,
+        ayahObj.audio,
+        qari.id,
+      );
+      playMurottalStream(url, surahNum, ayahObj.nomorAyat, mode, () => {
+        if (murottalModeRef.current === 'full' && murottalActiveSurahRef.current === surahNum) {
+          const list = murottalAyahsRef.current;
+          const idx = list.findIndex((a) => a.nomorAyat === ayahObj.nomorAyat);
+          const next = idx >= 0 && idx + 1 < list.length ? list[idx + 1] : null;
+          if (next) {
+            playAyahMurottal(surahNum, list, next.nomorAyat, 'full');
+            return;
+          }
+        }
+        stopMurottal();
+      });
+    },
+    [playMurottalStream, stopMurottal],
+  );
+
+  const startFullSurahMurottal = useCallback(
+    (surahNum: number, ayahsList: QuranAyah[]) => {
+      if (ayahsList.length === 0) {
+        setMurottalError('Tunggu ayat selesai dimuat sebelum memutar Murottal.');
+        return;
+      }
+      murottalAyahsRef.current = ayahsList;
+      const qari = getQuranQariOption(murottalQariRef.current);
+      if (surahNum !== 1 && surahNum !== 9) {
+        playMurottalStream(getBasmallahAudioUrl(qari.slug), surahNum, 'basmallah', 'full', () => {
+          if (murottalModeRef.current === 'full' && murottalActiveSurahRef.current === surahNum) {
+            playAyahMurottal(surahNum, murottalAyahsRef.current, murottalAyahsRef.current[0].nomorAyat, 'full');
+          }
+        });
+      } else {
+        playAyahMurottal(surahNum, ayahsList, ayahsList[0].nomorAyat, 'full');
+      }
+    },
+    [playAyahMurottal, playMurottalStream],
+  );
+
   useEffect(() => {
     return () => {
       stopIndonesianMeaningAudio();
+      stopMurottal();
     };
-  }, []);
+  }, [stopMurottal]);
 
   useEffect(() => {
     let active = true;
@@ -510,7 +751,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             Widget Ayo Hijrah
           </h2>
           <p className="text-xs text-emerald-900/65">
-            Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa, Kiblat &amp; Al-Qur&apos;an Full Layar
+            Otomatis diperbarui setiap hari · Adzan, Kalender, Ayat/Hadits/Doa, Kiblat, Al-Qur&apos;an Murottal &amp; Pegon Gundul
           </p>
         </div>
 
@@ -529,7 +770,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
           <p className="font-bold text-sm text-emerald-950">
             {widgetStatus.isNativeAndroid
               ? widgetStatus.supported
-                ? 'Pasang 5 Widget Ayo Hijrah ke Layar Utama HP'
+                ? 'Pasang 6 Widget Ayo Hijrah ke Layar Utama HP'
                 : 'Pembaruan APK Diperlukan untuk Widget Layar Utama'
               : 'Anda Membuka Versi Web / PWA (Bukan APK Android)'}
           </p>
@@ -573,6 +814,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     { kind: 'daily', label: 'Pasang Ayat/Hadits/Doa' },
                     { kind: 'qibla', label: 'Pasang Widget Kiblat' },
                     { kind: 'quran', label: "Pasang Widget Al-Qur'an" },
+                    { kind: 'pegon', label: 'Pasang Widget Pegon' },
                   ] as const
                 ).map((item) => (
                   <button
@@ -600,7 +842,7 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
         </div>
       )}
 
-      {/* 5 Live Auto-Updating Branded Widgets Grid */}
+      {/* 6 Live Auto-Updating Branded Widgets Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Widget 1: Jadwal Adzan */}
         <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-[#033A2C] p-5 text-white">
@@ -1122,6 +1364,88 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   </div>
                 </div>
 
+                {/* Murottal Audio Bar straight inside Widget Al-Qur'an */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-[#022C22]/85 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <Volume2 className="h-4 w-4 text-amber-300 shrink-0" />
+                    <select
+                      aria-label="Pilih Qari Murottal Widget"
+                      value={murottalQariId}
+                      onChange={(e) => {
+                        const nextQari = e.target.value;
+                        setMurottalQariId(nextQari);
+                        murottalQariRef.current = nextQari;
+                        if (murottalActiveSurah === activeWidgetSurah.number && murottalPlayingAyah !== null) {
+                          if (murottalPlayingAyah === 'basmallah') {
+                            startFullSurahMurottal(activeWidgetSurah.number, widgetSurahAyahs);
+                          } else {
+                            playAyahMurottal(
+                              activeWidgetSurah.number,
+                              widgetSurahAyahs,
+                              murottalPlayingAyah,
+                              murottalMode === 'single' ? 'single' : 'full',
+                            );
+                          }
+                        }
+                      }}
+                      className="rounded-lg border border-amber-300/30 bg-emerald-950 px-2.5 py-1 text-[11px] font-semibold text-amber-100 focus:outline-none cursor-pointer max-w-[200px]"
+                    >
+                      {QURAN_QARI_OPTIONS.map((q) => (
+                        <option key={q.id} value={q.id} className="bg-white text-emerald-950">
+                          {q.name}
+                        </option>
+                      ))}
+                    </select>
+                    {murottalActiveSurah === activeWidgetSurah.number && murottalPlayingAyah !== null && (
+                      <span className="text-[11px] font-semibold text-amber-200 truncate">
+                        {murottalPaused ? 'Dijeda · ' : 'Memutar · '}
+                        {murottalPlayingAyah === 'basmallah'
+                          ? 'Basmallah'
+                          : `Ayat ${murottalPlayingAyah}/${activeWidgetSurah.ayatCount}`}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {murottalActiveSurah === activeWidgetSurah.number && murottalPlayingAyah !== null ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={toggleMurottalPause}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-bold text-emerald-950 hover:bg-amber-300 transition-colors cursor-pointer"
+                        >
+                          {murottalPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                          <span>{murottalPaused ? 'Lanjut' : 'Jeda'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopMurottal}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-amber-300/35 bg-emerald-950 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-red-900/60 transition-colors cursor-pointer"
+                        >
+                          <Square className="h-3 w-3" />
+                          <span>Stop</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={widgetAyahsLoading || widgetSurahAyahs.length === 0}
+                        onClick={() => startFullSurahMurottal(activeWidgetSurah.number, widgetSurahAyahs)}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-bold text-emerald-950 hover:bg-amber-300 disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>Putar Murottal Full</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {murottalError && murottalActiveSurah === activeWidgetSurah.number && (
+                  <p className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-[11px] text-amber-100">
+                    {murottalError}
+                  </p>
+                )}
+
                 {/* All Ayahs Scrollable Mushaf Box right inside the widget */}
                 <div
                   ref={widgetInlineScrollRef}
@@ -1131,7 +1455,12 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     <p
                       dir="rtl"
                       lang="ar"
-                      className="text-center font-arabic text-2xl text-amber-200 leading-[2.4] border-b border-amber-400/20 pb-2"
+                      className={`text-center font-arabic text-2xl leading-[2.4] border-b border-amber-400/20 pb-2 rounded-lg transition-colors ${
+                        murottalActiveSurah === activeWidgetSurah.number &&
+                        murottalPlayingAyah === 'basmallah'
+                          ? 'bg-amber-400/15 text-amber-200 ring-1 ring-amber-400/45'
+                          : 'text-amber-200'
+                      }`}
                     >
                       {toQuranicSukun('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ')}
                     </p>
@@ -1153,19 +1482,55 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                         const isMarked =
                           lastRead?.surahNumber === activeWidgetSurah.number &&
                           lastRead?.ayahNumber === ayah.nomorAyat;
+                        const isPlayingThis =
+                          murottalActiveSurah === activeWidgetSurah.number &&
+                          murottalPlayingAyah === ayah.nomorAyat;
                         const speakKey = `inline-${activeWidgetSurah.number}-${ayah.nomorAyat}`;
                         return (
                           <div
                             key={ayah.nomorAyat}
-                            className={`py-3 space-y-2 ${
-                              isMarked ? 'rounded-lg bg-emerald-900/55 px-2.5 -mx-1' : ''
+                            id={`inline-widget-ayah-${activeWidgetSurah.number}-${ayah.nomorAyat}`}
+                            className={`py-3 space-y-2 transition-colors ${
+                              isPlayingThis
+                                ? 'rounded-lg bg-amber-400/15 px-2.5 -mx-1 ring-1 ring-amber-400/45'
+                                : isMarked
+                                  ? 'rounded-lg bg-emerald-900/55 px-2.5 -mx-1'
+                                  : ''
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="font-mono text-[11px] font-semibold text-amber-300">
                                 Ayat {ayah.nomorAyat}
+                                {isPlayingThis && !murottalPaused ? ' · Memutar' : ''}
                               </span>
                               <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isPlayingThis) {
+                                      toggleMurottalPause();
+                                    } else {
+                                      playAyahMurottal(
+                                        activeWidgetSurah.number,
+                                        widgetSurahAyahs,
+                                        ayah.nomorAyat,
+                                        'single',
+                                      );
+                                    }
+                                  }}
+                                  className={`inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                                    isPlayingThis
+                                      ? 'bg-amber-400 text-emerald-950'
+                                      : 'border border-amber-300/35 bg-emerald-950/75 text-amber-200 hover:bg-amber-400 hover:text-emerald-950'
+                                  }`}
+                                >
+                                  {isPlayingThis && !murottalPaused ? (
+                                    <Pause className="h-3 w-3" />
+                                  ) : (
+                                    <Play className="h-3 w-3" />
+                                  )}
+                                  <span>{isPlayingThis ? (murottalPaused ? 'Lanjut' : 'Jeda') : 'Murottal'}</span>
+                                </button>
                                 <AudioActionButtons
                                   id={speakKey}
                                   title={`QS. ${activeWidgetSurah.nameLatin}: ${ayah.nomorAyat}`}
@@ -1263,8 +1628,294 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                   ))}
                 </div>
                 <span className="text-[11px] font-semibold tracking-wide text-amber-200/80">
-                  Ayo Hijrah · Offline Siap
+                  Ayo Hijrah · Murottal &amp; Offline
                 </span>
+              </div>
+            </article>
+          );
+        })()}
+
+        {/* Widget 6: Belajar Pegon & Konverter Huruf Gundul */}
+        {(() => {
+          const safeIdx =
+            ((pegonDrillIdx % ALL_PEGON_GUNDUL_DRILLS.length) + ALL_PEGON_GUNDUL_DRILLS.length) %
+            ALL_PEGON_GUNDUL_DRILLS.length;
+          const activeDrill = ALL_PEGON_GUNDUL_DRILLS[safeIdx];
+          const convertedPegon = transliterateLatinToPegonMode(pegonInput, pegonConverterMode);
+          const handleCopyPegon = async () => {
+            if (!convertedPegon) return;
+            try {
+              await navigator.clipboard.writeText(convertedPegon);
+              setPegonCopied(true);
+              window.setTimeout(() => setPegonCopied(false), 1800);
+            } catch {
+              // ignore clipboard errors
+            }
+          };
+
+          return (
+            <article className="flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-white p-5 text-emerald-950 md:col-span-2">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <MascotSticker reaction="quran" size="sm" alt="Reaksi belajar Pegon Gundul" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-amber-700 truncate">
+                        Ayo Hijrah · Pegon &amp; Huruf Gundul
+                      </p>
+                      <h3 className="font-display text-xl font-bold text-emerald-950 truncate">
+                        Latihan Pegon &amp; Konverter Gundul
+                      </h3>
+                    </div>
+                  </div>
+
+                  {/* Segmented Switcher matching Widget 3 */}
+                  <div className="inline-flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1">
+                    {(
+                      [
+                        { id: 'latihan', label: 'Latihan Gundul' },
+                        { id: 'konverter', label: 'Konverter Latin' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPegonWidgetTab(tab.id)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          pegonWidgetTab === tab.id
+                            ? 'bg-[#044E3B] text-amber-100 shadow-sm'
+                            : 'text-emerald-900/75 hover:text-emerald-950'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {pegonWidgetTab === 'latihan' ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 items-stretch">
+                    <div className="flex flex-col justify-between rounded-xl bg-[#FBF6EA] border border-amber-500/25 px-4 py-4">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-800">
+                        <span>
+                          Latihan {safeIdx + 1} / {ALL_PEGON_GUNDUL_DRILLS.length}
+                        </span>
+                        <span className="font-mono text-emerald-900/70">
+                          {pegonPeekHarakat ? 'Berharakat' : 'Gundul Polos'}
+                        </span>
+                      </div>
+
+                      <p
+                        dir="rtl"
+                        lang="ar"
+                        className="my-3 text-center font-arabic text-3xl sm:text-4xl font-bold leading-[2.1] text-emerald-950"
+                      >
+                        {pegonPeekHarakat ? activeDrill.harakat : activeDrill.gundul}
+                      </p>
+
+                      <p className="text-center text-xs font-medium text-emerald-900/75">
+                        Rangka huruf: <strong className="text-emerald-950">{activeDrill.skeletonHint}</strong>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-emerald-900/10 bg-emerald-50/45 p-4">
+                      {pegonShowAnswer ? (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold text-amber-800">Jawaban Bacaan</p>
+                          <p className="font-display text-2xl font-bold text-emerald-950">
+                            {activeDrill.latin}
+                          </p>
+                          <p className="text-xs font-medium text-emerald-900/85">
+                            Arti: {activeDrill.meaning}
+                          </p>
+                          <p className="text-[11px] text-emerald-900/70 leading-relaxed">
+                            Tips: {activeDrill.tip}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold text-amber-800">Tantangan Baca</p>
+                          <p className="text-xs text-emerald-900/80 leading-relaxed">
+                            Tebak bunyi bacaan Pegon gundul di samping berdasarkan rangka konsonan dan konteks pesantren, lalu ketuk tombol cek jawaban atau intip harakat.
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPegonPeekHarakat((v) => !v)}
+                          className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                            pegonPeekHarakat
+                              ? 'bg-amber-400 text-emerald-950'
+                              : 'border border-emerald-900/15 bg-white text-emerald-950 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {pegonPeekHarakat ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          <span>{pegonPeekHarakat ? 'Sembunyi Harakat' : 'Intip Harakat'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPegonShowAnswer((v) => !v)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] cursor-pointer"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{pegonShowAnswer ? 'Tutup Jawaban' : 'Cek Jawaban'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            speakArabicLesson(
+                              '',
+                              activeDrill.latin,
+                              `widget-pegon-${activeDrill.id}`,
+                              activeDrill.latin,
+                            )
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 cursor-pointer"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          <span>Dengar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (safeIdx + 1 + Math.floor(Math.random() * 5)) % ALL_PEGON_GUNDUL_DRILLS.length;
+                            setPegonDrillIdx(next === safeIdx ? (safeIdx + 1) % ALL_PEGON_GUNDUL_DRILLS.length : next);
+                            setPegonPeekHarakat(false);
+                            setPegonShowAnswer(false);
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 cursor-pointer"
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          <span>Acak</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPegonDrillIdx((prev) => (prev + 1) % ALL_PEGON_GUNDUL_DRILLS.length);
+                            setPegonPeekHarakat(false);
+                            setPegonShowAnswer(false);
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-200 cursor-pointer"
+                        >
+                          <span>Lanjut</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <input
+                        type="text"
+                        value={pegonInput}
+                        onChange={(e) => setPegonInput(e.target.value)}
+                        placeholder="Ketik kalimat Latin, mis: ngaji bareng guru"
+                        className="flex-1 min-h-[42px] rounded-xl border border-emerald-900/20 bg-white px-3.5 py-2 text-sm text-emerald-950 focus:border-[#044E3B] focus:outline-none"
+                      />
+                      <div className="inline-flex items-center gap-1 rounded-xl bg-emerald-950/5 p-1 shrink-0">
+                        {(
+                          [
+                            { id: 'gundul-murni', label: 'Gundul Murni' },
+                            { id: 'gundul', label: 'Gundul Saksi' },
+                            { id: 'berharakat', label: 'Berharakat' },
+                          ] as const
+                        ).map((mode) => (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => setPegonConverterMode(mode.id)}
+                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              pegonConverterMode === mode.id
+                                ? 'bg-[#044E3B] text-amber-100'
+                                : 'text-emerald-900/75 hover:text-emerald-950'
+                            }`}
+                          >
+                            {mode.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {PEGON_WIDGET_SAMPLES.map((sample) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          onClick={() => setPegonInput(sample)}
+                          className="rounded-lg border border-emerald-900/15 bg-emerald-50/70 px-2.5 py-1 text-[11px] font-medium text-emerald-950 hover:bg-emerald-100 cursor-pointer"
+                        >
+                          {sample}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-500/25 bg-[#FBF6EA] px-4 py-3.5">
+                      <p
+                        dir="rtl"
+                        lang="ar"
+                        className="flex-1 text-right font-arabic text-3xl sm:text-4xl font-bold leading-[2.1] text-emerald-950 break-words"
+                      >
+                        {convertedPegon || 'اكتب كلمة لاتينية...'}
+                      </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!pegonInput.trim()}
+                          onClick={() =>
+                            speakArabicLesson(
+                              '',
+                              pegonInput.trim(),
+                              'widget-pegon-converter',
+                              pegonInput.trim(),
+                            )
+                          }
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          <span>Dengar</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!convertedPegon}
+                          onClick={() => void handleCopyPegon()}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#044E3B] px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-[#065F46] disabled:opacity-40 cursor-pointer"
+                        >
+                          {pegonCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          <span>{pegonCopied ? 'Tersalin' : 'Salin'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-900/10 pt-3 text-xs">
+                <span className="text-[11px] font-semibold tracking-wide text-amber-800/80">
+                  Ayo Hijrah · Pegon Offline
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handlePinWidget('pegon', 'Pegon & Huruf Gundul')}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-emerald-900/15 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Pin className="h-3 w-3" />
+                    <span>Pasang</span>
+                  </button>
+                  {onOpenPegon && (
+                    <button
+                      type="button"
+                      onClick={onOpenPegon}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-950 hover:bg-emerald-900 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>Buka Pegon</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </article>
           );
@@ -1310,6 +1961,64 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <select
+                aria-label="Pilih Qari Murottal Full Layar"
+                value={murottalQariId}
+                onChange={(e) => {
+                  const nextQari = e.target.value;
+                  setMurottalQariId(nextQari);
+                  murottalQariRef.current = nextQari;
+                  if (murottalActiveSurah === readerSurahNum && murottalPlayingAyah !== null) {
+                    if (murottalPlayingAyah === 'basmallah') {
+                      startFullSurahMurottal(readerSurahNum, readerAyahs);
+                    } else {
+                      playAyahMurottal(
+                        readerSurahNum,
+                        readerAyahs,
+                        murottalPlayingAyah,
+                        murottalMode === 'single' ? 'single' : 'full',
+                      );
+                    }
+                  }
+                }}
+                className="h-8 rounded-lg border border-amber-300/35 bg-emerald-950/80 px-2 text-xs font-semibold text-amber-100 focus:outline-none cursor-pointer max-w-[165px]"
+              >
+                {QURAN_QARI_OPTIONS.map((q) => (
+                  <option key={q.id} value={q.id} className="bg-white text-emerald-950">
+                    {q.name}
+                  </option>
+                ))}
+              </select>
+              {murottalActiveSurah === readerSurahNum && murottalPlayingAyah !== null ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={toggleMurottalPause}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-400 px-2.5 text-xs font-bold text-emerald-950 cursor-pointer"
+                  >
+                    {murottalPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                    <span>{murottalPaused ? 'Lanjut' : 'Jeda'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopMurottal}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300/35 bg-emerald-950/80 px-2 text-xs font-semibold text-amber-100 cursor-pointer"
+                  >
+                    <Square className="h-3 w-3" />
+                    <span>Stop</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={readerLoading || readerAyahs.length === 0}
+                  onClick={() => startFullSurahMurottal(readerSurahNum, readerAyahs)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-400 px-2.5 text-xs font-bold text-emerald-950 disabled:opacity-50 cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Murottal</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setReaderShowLatin((v) => !v)}
@@ -1385,17 +2094,54 @@ export const HomeWidgetsBoard: React.FC<HomeWidgetsBoardProps> = ({
                     const isMarked =
                       lastRead?.surahNumber === activeReaderSurah.number &&
                       lastRead?.ayahNumber === ayah.nomorAyat;
+                    const isPlayingThis =
+                      murottalActiveSurah === activeReaderSurah.number &&
+                      murottalPlayingAyah === ayah.nomorAyat;
                     return (
                       <article
                         key={ayah.nomorAyat}
                         id={`widget-ayah-${ayah.nomorAyat}`}
-                        className={`py-5 ${isMarked ? 'bg-amber-50/70 -mx-2 px-3 rounded-xl' : ''}`}
+                        className={`py-5 ${
+                          isPlayingThis
+                            ? 'bg-amber-100/85 -mx-2 px-3 rounded-xl ring-1 ring-amber-500/45'
+                            : isMarked
+                              ? 'bg-amber-50/70 -mx-2 px-3 rounded-xl'
+                              : ''
+                        }`}
                       >
-                        <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                           <span className="font-mono text-xs font-bold text-emerald-900">
                             Ayat {ayah.nomorAyat}
+                            {isPlayingThis && !murottalPaused ? ' · Memutar' : ''}
                           </span>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isPlayingThis) {
+                                  toggleMurottalPause();
+                                } else {
+                                  playAyahMurottal(
+                                    activeReaderSurah.number,
+                                    readerAyahs,
+                                    ayah.nomorAyat,
+                                    'single',
+                                  );
+                                }
+                              }}
+                              className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                                isPlayingThis
+                                  ? 'bg-[#044E3B] text-amber-200'
+                                  : 'border border-emerald-900/15 bg-amber-100/75 text-emerald-950 hover:bg-amber-200'
+                              }`}
+                            >
+                              {isPlayingThis && !murottalPaused ? (
+                                <Pause className="h-3.5 w-3.5" />
+                              ) : (
+                                <Play className="h-3.5 w-3.5" />
+                              )}
+                              <span>{isPlayingThis ? (murottalPaused ? 'Lanjut' : 'Jeda') : 'Murottal'}</span>
+                            </button>
                             <AudioActionButtons
                               id={`reader-${activeReaderSurah.number}-${ayah.nomorAyat}`}
                               title={`QS. ${activeReaderSurah.nameLatin}: ${ayah.nomorAyat}`}

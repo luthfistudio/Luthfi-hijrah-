@@ -158,11 +158,14 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
           .setShowWhen(true)
           .setAutoCancel(true);
 
-      int iconRes = ReminderPlaybackService.resolveReactionDrawable(ctx, reaction);
-      if (iconRes != 0) {
+      try {
+        builder.setLargeIcon(
+            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.notif_logo_ayo_hijrah));
+      } catch (Exception ignored) {
         try {
-          builder.setLargeIcon(BitmapFactory.decodeResource(ctx.getResources(), iconRes));
-        } catch (Exception ignored) {
+          builder.setLargeIcon(
+              BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
+        } catch (Exception ignored2) {
         }
       }
 
@@ -233,11 +236,14 @@ public class ReminderAlarmReceiver extends BroadcastReceiver {
         builder.setVibrate(new long[]{0, 220, 120, 220});
       }
 
-      int iconRes = ReminderPlaybackService.resolveReactionDrawable(ctx, reaction);
-      if (iconRes != 0) {
+      try {
+        builder.setLargeIcon(
+            BitmapFactory.decodeResource(ctx.getResources(), R.drawable.notif_logo_ayo_hijrah));
+      } catch (Exception ignored) {
         try {
-          builder.setLargeIcon(BitmapFactory.decodeResource(ctx.getResources(), iconRes));
-        } catch (Exception ignored) {
+          builder.setLargeIcon(
+              BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher_round));
+        } catch (Exception ignored2) {
         }
       }
 

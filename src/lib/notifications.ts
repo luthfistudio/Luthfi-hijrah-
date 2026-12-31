@@ -7,12 +7,16 @@ import {
 
 export const NOTICE_BRAND_SUFFIX = 'dari Aplikasi Ayo Hijrah';
 
+export const DEFAULT_NOTICE_LOGO_URL = '/ayo-hijrah-logo.png';
+
 let customNoticeBrandSuffix = NOTICE_BRAND_SUFFIX;
 let customNoticeIntroPrefix = '';
+let customNoticeLogoUrl = DEFAULT_NOTICE_LOGO_URL;
 
 export function setCustomNoticeAudioText(opts: {
   brandSuffix?: string;
   introPrefix?: string;
+  logoUrl?: string;
 }): void {
   if (typeof opts.brandSuffix === 'string') {
     const cleanSuffix = opts.brandSuffix.replace(/\s+/g, ' ').trim();
@@ -21,6 +25,14 @@ export function setCustomNoticeAudioText(opts: {
   if (typeof opts.introPrefix === 'string') {
     const cleanPrefix = opts.introPrefix.replace(/\s+/g, ' ').trim();
     customNoticeIntroPrefix = cleanPrefix.slice(0, 120);
+  }
+  if (typeof opts.logoUrl === 'string') {
+    const cleanLogo = opts.logoUrl.trim();
+    const isSafe =
+      /^\/[a-zA-Z0-9._\-/]+$/.test(cleanLogo) ||
+      /^https:\/\/[^\s<>"]+$/i.test(cleanLogo) ||
+      /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanLogo);
+    customNoticeLogoUrl = isSafe ? cleanLogo : DEFAULT_NOTICE_LOGO_URL;
   }
 }
 
@@ -344,7 +356,7 @@ export async function dispatchIslamicNotification(
     tag,
     options?.reaction || (isAdzan ? 'adzan' : undefined),
   );
-  const iconUrl = `/images/reactions/reaction_${reaction}.png`;
+  const iconUrl = customNoticeLogoUrl || DEFAULT_NOTICE_LOGO_URL;
 
   // Inside native Android APK (where Web Service Worker is stripped), post a real Android status-bar/heads-up notification
   if (isNativeMobileApp()) {
@@ -381,6 +393,7 @@ export async function dispatchIslamicNotification(
     new Notification(title, {
       body: finalBody,
       icon: iconUrl,
+      badge: '/pwa-192x192.png',
       tag: tag || 'ayo-hijrah-reminder',
     });
     return true;

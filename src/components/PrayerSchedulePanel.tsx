@@ -10,8 +10,11 @@ import {
   Compass,
   GraduationCap,
   HeartHandshake,
+  Languages,
+  LayoutGrid,
   LocateFixed,
   MapPin,
+  Moon,
   Play,
   ScrollText,
   Volume2,
@@ -60,6 +63,7 @@ interface PrayerSchedulePanelProps {
   onUpdateReminders: (next: ReminderSettings) => void;
   onOpenIbadahTool?: (tool: 'praktek' | 'tasbih' | 'kiblat' | 'kalender' | 'pengingat') => void;
   onOpenQuranSurah?: (surahNumber: number, ayahNumber?: number) => void;
+  onOpenMengajiTab?: (tab: 'iqra' | 'hijaiyah' | 'tajwid' | 'pegon') => void;
 }
 
 const HIDAYAH_DALIL_LIST = [
@@ -150,8 +154,9 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
   onUpdateReminders,
   onOpenIbadahTool,
   onOpenQuranSurah,
+  onOpenMengajiTab,
 }) => {
-  const { config } = useAppConfig();
+  const { config, isDarkMode, toggleColorMode } = useAppConfig();
   const [dalilIdx, setDalilIdx] = useState(0);
 
   const activeDalil = HIDAYAH_DALIL_LIST[dalilIdx] || HIDAYAH_DALIL_LIST[0];
@@ -217,6 +222,13 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
         gpsLoading={gpsLoading}
         onOpenIbadahTool={onOpenIbadahTool}
         onOpenQuranSurah={onOpenQuranSurah}
+        onOpenPegon={() => {
+          if (onOpenMengajiTab) {
+            onOpenMengajiTab('pegon');
+          } else {
+            onNavigateTab('mengaji');
+          }
+        }}
       />
     );
   }
@@ -248,46 +260,77 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
 
   const featureHighlights = [
     {
-      title: 'Jadwal Sholat & Alarm Adzan',
-      desc: 'Hitung mundur waktu sholat akurat sesuai GPS atau kota Indonesia, dilengkapi beduk pengantar & 6 pilihan suara muadzin MP3.',
+      title: 'Jadwal Sholat & Adzan Otomatis',
+      desc: 'Hitung mundur akurat sesuai GPS atau kota Indonesia, lengkap dengan notifikasi layar penuh, beduk pengantar, kata pengantar & 6 suara muadzin MP3.',
       actionLabel: 'Atur Suara & Jadwal',
       icon: Volume2,
+      isNew: false,
       onClick: () => onSelectBerandaView('pengingat'),
     },
     {
-      title: "Al-Qur'an 114 Surah & Lanskap",
-      desc: 'Mushaf lengkap dengan tanda sukun Qur’an, bacaan Latin Indonesia, terjemahan, audio per ayat, serta mode baca lanskap lebar.',
+      title: "Al-Qur'an 114 Surah & Audio Murottal",
+      desc: 'Mushaf offline lengkap dengan tanda sukun Qur’an, Latin Indonesia, terjemahan, audio per ayat/full surah, mode baca lanskap & Murottal langsung di Widget.',
       actionLabel: "Buka Al-Qur'an",
       icon: BookOpen,
+      isNew: true,
       onClick: () => onNavigateTab('quran'),
     },
     {
-      title: 'Belajar Iqro & Tajwid',
-      desc: 'Latihan huruf Hijaiyah bersuara, tahapan jilid Iqro 1–6, serta panduan hukum bacaan tajwid untuk pemula hingga mahir.',
-      actionLabel: 'Mulai Mengaji',
+      title: 'Belajar Iqro, Tajwid & Pegon Gundul',
+      desc: 'Huruf Hijaiyah bersuara, Iqro 1–6, Tajwid, serta modul lengkap Arab Pegon (5 huruf khusus, huruf gundul tanpa harakat, kata kembar & makna gandul pesantren).',
+      actionLabel: 'Belajar Pegon',
       icon: GraduationCap,
-      onClick: () => onNavigateTab('mengaji'),
+      isNew: true,
+      onClick: () =>
+        onOpenMengajiTab ? onOpenMengajiTab('pegon') : onNavigateTab('mengaji'),
+    },
+    {
+      title: 'Widget Pegon & Konverter Gundul',
+      desc: 'Latihan baca huruf gundul dengan fitur Intip Harakat dan ubah tulisan Latin menjadi Pegon Gundul Murni, Gundul Saksi, atau Berharakat langsung di Widget.',
+      actionLabel: 'Buka Widget Pegon',
+      icon: Languages,
+      isNew: true,
+      onClick: () => onSelectBerandaView('widget'),
+    },
+    {
+      title: '6 Widget Beranda & Layar Utama HP',
+      desc: 'Widget Adzan, Kalender Hijriyah, Ayat/Hadits/Doa Harian, Kompas Kiblat Live, Widget Al-Qur’an ber-audio Murottal, dan Widget Pegon Gundul.',
+      actionLabel: 'Lihat Semua Widget',
+      icon: LayoutGrid,
+      isNew: true,
+      onClick: () => onSelectBerandaView('widget'),
     },
     {
       title: "9 Kitab Hadits Kutubut Tis'ah",
-      desc: '38.102 hadits lengkap dari Shahih al-Bukhari hingga Sunan ad-Darimi beserta pencarian cepat & notice hadits acak pagi-malam.',
+      desc: '38.102 hadits lengkap dari Shahih al-Bukhari hingga Sunan ad-Darimi beserta pencarian cepat & notifikasi hadits acak pagi dan malam.',
       actionLabel: 'Cari Hadits',
       icon: ScrollText,
+      isNew: false,
       onClick: () => onNavigateTab('hadits'),
     },
     {
-      title: '1.000+ Doa & Ibadah Harian',
-      desc: 'Kumpulan doa harian dari Al-Qur’an & Hadits, panduan tata cara wudhu dan sholat, kompas arah Kiblat, serta Tasbih Digital.',
+      title: '1.000+ Doa & Panduan Ibadah Harian',
+      desc: 'Kumpulan doa harian dari Al-Qur’an & Hadits, panduan tata cara wudhu dan sholat, kompas arah Kiblat presisi, serta Tasbih Digital.',
       actionLabel: 'Lihat Doa & Ibadah',
       icon: HeartHandshake,
+      isNew: false,
       onClick: () => onNavigateTab('doa'),
     },
     {
-      title: 'Widget Harian & Kalender Hijriyah',
-      desc: 'Empat widget otomatis (Adzan, Kalender, Ayat/Hadits/Doa Harian, Kiblat) serta kalender Ummul Qura dengan penanda puasa sunnah.',
-      actionLabel: 'Buka Widget',
+      title: 'Kalender Hijriyah & Puasa Sunnah',
+      desc: 'Kalender Ummul Qura terpadu dengan tanggal Masehi, pengingat puasa Senin–Kamis, Ayyamul Bidh, serta hari besar Islam sepanjang tahun.',
+      actionLabel: 'Buka Kalender',
       icon: Compass,
-      onClick: () => onSelectBerandaView('widget'),
+      isNew: false,
+      onClick: () => onSelectBerandaView('kalender'),
+    },
+    {
+      title: 'Mode Gelap / Terang & Akses Offline',
+      desc: 'Semua pengguna bebas memilih Mode Gelap atau Mode Terang lewat tombol di samping nama akun. Audio tetap menyala walau layar terkunci atau pindah aplikasi.',
+      actionLabel: isDarkMode ? 'Coba Mode Terang' : 'Coba Mode Gelap',
+      icon: Moon,
+      isNew: true,
+      onClick: toggleColorMode,
     },
   ];
 
@@ -586,8 +629,15 @@ export const PrayerSchedulePanel: React.FC<PrayerSchedulePanelProps> = ({
                 className="group flex flex-col justify-between rounded-2xl border border-emerald-900/10 bg-[#FAFBF9] p-5 text-left hover:border-amber-500/60 hover:bg-emerald-50/45 transition-colors cursor-pointer"
               >
                 <div className="space-y-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#044E3B] text-amber-200">
-                    <Icon className="h-5 w-5" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#044E3B] text-amber-200">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    {item.isNew && (
+                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 border border-amber-400/40">
+                        Baru
+                      </span>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <h3 className="text-base font-bold text-emerald-950">{item.title}</h3>
