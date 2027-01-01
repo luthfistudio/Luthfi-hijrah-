@@ -22,9 +22,11 @@ import java.util.Locale;
 
 public class QuranAudioWidgetService extends Service {
   public static final String ACTION_TOGGLE = "com.luthfihijrah.app.QURAN_AUDIO_TOGGLE";
+  public static final String ACTION_PLAY_AYAH = "com.luthfihijrah.app.QURAN_AUDIO_PLAY_AYAH";
   public static final String ACTION_PAUSE_RESUME = "com.luthfihijrah.app.QURAN_AUDIO_PAUSE_RESUME";
   public static final String ACTION_NEXT_AYAH = "com.luthfihijrah.app.QURAN_AUDIO_NEXT_AYAH";
   public static final String ACTION_STOP = "com.luthfihijrah.app.QURAN_AUDIO_STOP";
+  public static final String EXTRA_AYAH = "ayah_number";
 
   private static final int NOTIFICATION_ID = 7731;
   private static final String CHANNEL_ID = "ayo-hijrah-murottal-widget-v1";
@@ -56,9 +58,20 @@ public class QuranAudioWidgetService extends Service {
   }
 
   public static void sendAction(Context ctx, String action) {
+    sendAction(ctx, action, -1);
+  }
+
+  public static void playSpecificAyah(Context ctx, int ayahNumber) {
+    sendAction(ctx, ACTION_PLAY_AYAH, ayahNumber);
+  }
+
+  private static void sendAction(Context ctx, String action, int ayahNumber) {
     try {
       Intent i = new Intent(ctx, QuranAudioWidgetService.class);
       i.setAction(action);
+      if (ayahNumber > 0) {
+        i.putExtra(EXTRA_AYAH, ayahNumber);
+      }
       if (ACTION_STOP.equals(action)) {
         if (isServiceRunning) {
           ctx.startService(i);
@@ -92,6 +105,27 @@ public class QuranAudioWidgetService extends Service {
 
     if (ACTION_NEXT_AYAH.equals(action) && isServiceRunning) {
       advanceAyah();
+      return START_NOT_STICKY;
+    }
+
+    if (ACTION_PLAY_AYAH.equals(action)) {
+      int requestedAyah = intent != null ? intent.getIntExtra(EXTRA_AYAH, 1) : 1;
+      if (requestedAyah < 1) requestedAyah = 1;
+      if (isServiceRunning
+          && activeSurah == saved.surahNumber
+          && !playingBasmallah
+          && activeAyah == requestedAyah
+          && mediaPlayer != null) {
+        togglePauseResume();
+        return START_NOT_STICKY;
+      }
+      activeSurah = saved.surahNumber;
+      if (activeSurah < 1 || activeSurah > 114) activeSurah = 1;
+      int maxAyah = SURAH_AYAH_COUNTS[activeSurah];
+      activeAyah = Math.min(requestedAyah, maxAyah);
+      playingBasmallah = false;
+      startForegroundNow(buildNotification(saved.surahName, false));
+      startStreamCurrentTrack(saved.surahName);
       return START_NOT_STICKY;
     }
 
@@ -141,7 +175,7 @@ public class QuranAudioWidgetService extends Service {
         isPaused = true;
       }
       updateNotification(saved.surahName, isPaused);
-      QuranWidgetProvider.updateAllQuranWidgets(this);
+      QuranWidgetProvider.updateAllQuranWidgets(this, !isPaused);
     } catch (Exception ignored) {
     }
   }
@@ -185,7 +219,7 @@ public class QuranAudioWidgetService extends Service {
     }
 
     updateNotification(surahName, false);
-    QuranWidgetProvider.updateAllQuranWidgets(this);
+    QuranWidgetProvider.updateAllQuranWidgets(this, true);
 
     try {
       mediaPlayer = new MediaPlayer();
@@ -205,7 +239,7 @@ public class QuranAudioWidgetService extends Service {
           mp.start();
           isPaused = false;
           updateNotification(surahName, false);
-          QuranWidgetProvider.updateAllQuranWidgets(QuranAudioWidgetService.this);
+          QuranWidgetProvider.updateAllQuranWidgets(QuranAudioWidgetService.this, true);
         } catch (Exception ignored) {
           stopPlaybackAndExit();
         }
@@ -233,7 +267,7 @@ public class QuranAudioWidgetService extends Service {
     releaseMediaPlayer();
     abandonAudioFocus();
     releaseWakeLock();
-    QuranWidgetProvider.updateAllQuranWidgets(this);
+    QuranWidgetProvider.updateAllQuranWidgets(this, false);
     try {
       stopForeground(true);
     } catch (Exception ignored) {

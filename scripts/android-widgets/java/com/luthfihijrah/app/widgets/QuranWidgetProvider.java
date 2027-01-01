@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.RemoteViews;
 import com.luthfihijrah.app.R;
@@ -19,6 +21,7 @@ public class QuranWidgetProvider extends AppWidgetProvider {
   public static final String ACTION_QURAN_NEXT_AYAH = "com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH";
   public static final String ACTION_QURAN_TOGGLE_AUDIO = "com.luthfihijrah.app.ACTION_QURAN_TOGGLE_AUDIO";
   public static final String ACTION_QURAN_STOP_AUDIO = "com.luthfihijrah.app.ACTION_QURAN_STOP_AUDIO";
+  public static final String ACTION_QURAN_PLAY_AYAH = "com.luthfihijrah.app.ACTION_QURAN_PLAY_AYAH";
 
   @Override
   public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -45,21 +48,33 @@ public class QuranWidgetProvider extends AppWidgetProvider {
       QuranAudioWidgetService.sendAction(context, QuranAudioWidgetService.ACTION_TOGGLE);
     } else if (ACTION_QURAN_STOP_AUDIO.equals(action)) {
       QuranAudioWidgetService.sendAction(context, QuranAudioWidgetService.ACTION_STOP);
+    } else if (ACTION_QURAN_PLAY_AYAH.equals(action)) {
+      int ayah = intent.getIntExtra(QuranAudioWidgetService.EXTRA_AYAH, 1);
+      QuranAudioWidgetService.playSpecificAyah(context, ayah);
     }
   }
 
   public static void updateAllQuranWidgets(Context context) {
+    updateAllQuranWidgets(context, false);
+  }
+
+  public static void updateAllQuranWidgets(Context context, boolean scrollToActive) {
     try {
       AppWidgetManager manager = AppWidgetManager.getInstance(context);
       int[] ids = manager.getAppWidgetIds(new ComponentName(context, QuranWidgetProvider.class));
       for (int id : ids) {
-        updateAppWidget(context, manager, id);
+        updateAppWidget(context, manager, id, scrollToActive);
       }
     } catch (Exception ignored) {
     }
   }
 
   public static void updateAppWidget(Context context, AppWidgetManager manager, int widgetId) {
+    updateAppWidget(context, manager, widgetId, false);
+  }
+
+  public static void updateAppWidget(
+      Context context, AppWidgetManager manager, int widgetId, boolean scrollToActive) {
     IslamicWidgetHelper.QuranLastRead last = IslamicWidgetHelper.getSavedQuranLastRead(context);
 
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quran);
@@ -101,12 +116,21 @@ public class QuranWidgetProvider extends AppWidgetProvider {
     views.setOnClickPendingIntent(
         R.id.widget_quran_action,
         IslamicWidgetHelper.createLaunchAppIntent(context, 4602));
-    views.setPendingIntentTemplate(R.id.widget_quran_list, launchPi);
-
     int flags = PendingIntent.FLAG_UPDATE_CURRENT;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       flags |= PendingIntent.FLAG_IMMUTABLE;
     }
+
+    int templateFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      templateFlags |= PendingIntent.FLAG_MUTABLE;
+    }
+
+    Intent playAyahIntent = new Intent(context, QuranWidgetProvider.class);
+    playAyahIntent.setAction(ACTION_QURAN_PLAY_AYAH);
+    views.setPendingIntentTemplate(
+        R.id.widget_quran_list,
+        PendingIntent.getBroadcast(context, 4607, playAyahIntent, templateFlags));
 
     Intent prevIntent = new Intent(context, QuranWidgetProvider.class);
     prevIntent.setAction(ACTION_QURAN_PREV_SURAH);
@@ -134,5 +158,26 @@ public class QuranWidgetProvider extends AppWidgetProvider {
 
     manager.updateAppWidget(widgetId, views);
     manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_quran_list);
+
+    if (scrollToActive && audioActive) {
+      final int targetPos =
+          QuranAudioWidgetService.playingBasmallah
+              ? 0
+              : Math.max(0, QuranAudioWidgetService.activeAyah - 1);
+      final Context appCtx = context.getApplicationContext();
+      new Handler(Looper.getMainLooper())
+          .postDelayed(
+              () -> {
+                try {
+                  AppWidgetManager mgr = AppWidgetManager.getInstance(appCtx);
+                  RemoteViews scrollViews =
+                      new RemoteViews(appCtx.getPackageName(), R.layout.widget_quran);
+                  scrollViews.setScrollPosition(R.id.widget_quran_list, targetPos);
+                  mgr.partiallyUpdateAppWidget(widgetId, scrollViews);
+                } catch (Exception ignored) {
+                }
+              },
+              260L);
+    }
   }
 }

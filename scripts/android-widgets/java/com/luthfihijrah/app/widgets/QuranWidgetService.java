@@ -70,7 +70,36 @@ public class QuranWidgetService extends RemoteViewsService {
       }
       IslamicWidgetHelper.QuranAyahItem item = items.get(position);
       RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.widget_quran_item);
-      row.setTextViewText(R.id.widget_quran_item_number, "Ayat " + item.ayahNumber);
+      IslamicWidgetHelper.QuranLastRead last = IslamicWidgetHelper.getSavedQuranLastRead(context);
+      boolean audioActive = QuranAudioWidgetService.isServiceRunning
+          && QuranAudioWidgetService.activeSurah == last.surahNumber;
+      boolean isPlayingThis = audioActive
+          && !QuranAudioWidgetService.playingBasmallah
+          && QuranAudioWidgetService.activeAyah == item.ayahNumber;
+
+      if (isPlayingThis) {
+        row.setInt(
+            R.id.widget_quran_item_root,
+            "setBackgroundResource",
+            R.drawable.widget_slot_gold_active);
+        row.setTextViewText(
+            R.id.widget_quran_item_number,
+            QuranAudioWidgetService.isPaused
+                ? ("❚❚ Ayat " + item.ayahNumber + " · Dijeda")
+                : ("● Ayat " + item.ayahNumber + " · Sedang dibaca"));
+        row.setTextColor(R.id.widget_quran_item_number, 0xFFFDE68A);
+        row.setTextColor(R.id.widget_quran_item_arabic, 0xFFFFFBEB);
+        row.setTextColor(R.id.widget_quran_item_translation, 0xFFFEF3C7);
+      } else {
+        row.setInt(
+            R.id.widget_quran_item_root,
+            "setBackgroundResource",
+            R.drawable.widget_slot_emerald);
+        row.setTextViewText(R.id.widget_quran_item_number, "Ayat " + item.ayahNumber);
+        row.setTextColor(R.id.widget_quran_item_number, 0xFFFCD34D);
+        row.setTextColor(R.id.widget_quran_item_arabic, 0xFFFEF3C7);
+        row.setTextColor(R.id.widget_quran_item_translation, 0xFFD1FAE5);
+      }
 
       if (item.arabic != null && !item.arabic.trim().isEmpty()) {
         row.setViewVisibility(R.id.widget_quran_item_arabic, View.VISIBLE);
@@ -88,6 +117,7 @@ public class QuranWidgetService extends RemoteViewsService {
       }
 
       Intent fillInIntent = new Intent();
+      fillInIntent.putExtra(QuranAudioWidgetService.EXTRA_AYAH, item.ayahNumber);
       row.setOnClickFillInIntent(R.id.widget_quran_item_root, fillInIntent);
       return row;
     }

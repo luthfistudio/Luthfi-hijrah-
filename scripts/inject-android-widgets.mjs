@@ -978,6 +978,7 @@ const widgetReceiversXml = `
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_NEXT_AYAH" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_TOGGLE_AUDIO" />
                 <action android:name="com.luthfihijrah.app.ACTION_QURAN_STOP_AUDIO" />
+                <action android:name="com.luthfihijrah.app.ACTION_QURAN_PLAY_AYAH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -994,6 +995,15 @@ const widgetReceiversXml = `
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <activity
+            android:name="com.luthfihijrah.app.widgets.PegonConverterDialogActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
 
         <receiver
             android:name="com.luthfihijrah.app.widgets.PegonWidgetProvider"

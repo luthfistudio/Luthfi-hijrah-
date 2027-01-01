@@ -8,12 +8,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.util.TypedValue;
 import android.widget.RemoteViews;
 import com.luthfihijrah.app.R;
 
 public class PegonWidgetProvider extends AppWidgetProvider {
   public static final String ACTION_PEGON_NEXT = "com.luthfihijrah.app.ACTION_PEGON_NEXT";
   public static final String ACTION_PEGON_TOGGLE_HARAKAT = "com.luthfihijrah.app.ACTION_PEGON_TOGGLE_HARAKAT";
+
+  public static final String KEY_CUSTOM_LATIN = "pegon_widget_custom_latin";
+  public static final String KEY_CUSTOM_PEGON = "pegon_widget_custom_pegon";
+  public static final String KEY_CUSTOM_MODE = "pegon_widget_custom_mode";
 
   private static final String KEY_PEGON_IDX = "pegon_widget_idx";
   private static final String KEY_PEGON_PEEK = "pegon_widget_peek";
@@ -70,10 +75,13 @@ public class PegonWidgetProvider extends AppWidgetProvider {
   }
 
   public static void updateAllPegonWidgets(Context context) {
-    AppWidgetManager manager = AppWidgetManager.getInstance(context);
-    int[] ids = manager.getAppWidgetIds(new ComponentName(context, PegonWidgetProvider.class));
-    for (int id : ids) {
-      updateAppWidget(context, manager, id);
+    try {
+      AppWidgetManager manager = AppWidgetManager.getInstance(context);
+      int[] ids = manager.getAppWidgetIds(new ComponentName(context, PegonWidgetProvider.class));
+      for (int id : ids) {
+        updateAppWidget(context, manager, id);
+      }
+    } catch (Exception ignored) {
     }
   }
 
@@ -85,11 +93,36 @@ public class PegonWidgetProvider extends AppWidgetProvider {
     boolean peek = prefs.getBoolean(KEY_PEGON_PEEK, false);
     String[] item = DRILLS[idx];
 
+    String customLatin = prefs.getString(KEY_CUSTOM_LATIN, "");
+    String customPegon = prefs.getString(KEY_CUSTOM_PEGON, "");
+    String customMode = prefs.getString(KEY_CUSTOM_MODE, PegonTransliterator.MODE_GUNDUL_MURNI);
+
     RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_pegon);
     views.setImageViewResource(R.id.widget_pegon_sticker, R.drawable.reaction_quran);
     views.setTextViewText(R.id.widget_pegon_header, "Ayo Hijrah · Pegon Gundul");
+    views.setTextViewText(R.id.widget_pegon_progress, "Konverter Latin → Pegon");
+
+    if (customLatin != null && !customLatin.trim().isEmpty()
+        && customPegon != null && !customPegon.trim().isEmpty()) {
+      views.setTextViewText(
+          R.id.widget_pegon_converter_label,
+          "\"" + customLatin.trim() + "\" · " + PegonTransliterator.getModeLabel(customMode));
+      views.setTextViewText(R.id.widget_pegon_converter_output, customPegon);
+      views.setTextViewTextSize(R.id.widget_pegon_converter_output, TypedValue.COMPLEX_UNIT_SP, 22f);
+      views.setTextColor(R.id.widget_pegon_converter_output, 0xFF022C22);
+    } else {
+      views.setTextViewText(
+          R.id.widget_pegon_converter_label,
+          "Latin → Pegon Gundul (Ketuk untuk ubah sendiri)");
+      views.setTextViewText(
+          R.id.widget_pegon_converter_output,
+          "Ketuk \"Ketik Latin\" untuk menulis kalimatmu...");
+      views.setTextViewTextSize(R.id.widget_pegon_converter_output, TypedValue.COMPLEX_UNIT_SP, 12f);
+      views.setTextColor(R.id.widget_pegon_converter_output, 0xFF475569);
+    }
+
     views.setTextViewText(
-        R.id.widget_pegon_progress,
+        R.id.widget_pegon_drill_label,
         "Latihan " + (idx + 1) + "/" + DRILLS.length + (peek ? " · Berharakat" : " · Gundul Polos"));
     views.setTextViewText(R.id.widget_pegon_arabic, peek ? item[1] : item[0]);
     views.setTextViewText(
@@ -97,13 +130,20 @@ public class PegonWidgetProvider extends AppWidgetProvider {
         peek ? (item[2] + " — " + item[3]) : ("Rangka: " + item[4]));
     views.setTextViewText(R.id.widget_pegon_peek, peek ? "Tutup" : "Intip");
 
-    views.setOnClickPendingIntent(
-        R.id.widget_pegon_root, IslamicWidgetHelper.createLaunchAppIntent(context, 4701));
-
     int flags = PendingIntent.FLAG_UPDATE_CURRENT;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       flags |= PendingIntent.FLAG_IMMUTABLE;
     }
+
+    Intent dialogIntent = new Intent(context, PegonConverterDialogActivity.class);
+    dialogIntent.addFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_HISTORY);
+    PendingIntent dialogPi = PendingIntent.getActivity(context, 4704, dialogIntent, flags);
+
+    views.setOnClickPendingIntent(R.id.widget_pegon_type_btn, dialogPi);
+    views.setOnClickPendingIntent(R.id.widget_pegon_converter_box, dialogPi);
+    views.setOnClickPendingIntent(
+        R.id.widget_pegon_root, IslamicWidgetHelper.createLaunchAppIntent(context, 4701));
 
     Intent peekIntent = new Intent(context, PegonWidgetProvider.class);
     peekIntent.setAction(ACTION_PEGON_TOGGLE_HARAKAT);

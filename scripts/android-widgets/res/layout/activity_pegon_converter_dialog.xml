@@ -1,0 +1,263 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/widget_bg_cream"
+    android:minWidth="320dp"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/widget_sticker_bg"
+            android:contentDescription="Logo Pegon Gundul"
+            android:padding="2dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/reaction_quran" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Ayo Hijrah · Konverter Cepat"
+                android:textColor="#B45309"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Latin ke Pegon Gundul"
+                android:textColor="#022C22"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/pegon_dialog_close"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/widget_pegon_inset"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="✕"
+            android:textColor="#022C22"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <EditText
+        android:id="@+id/pegon_dialog_input"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/widget_pegon_inset"
+        android:hint="Ketik kalimat Latin, mis: aku cinta ngaji"
+        android:imeOptions="actionDone"
+        android:inputType="textCapSentences|textMultiLine"
+        android:maxLines="3"
+        android:minHeight="48dp"
+        android:padding="12dp"
+        android:textColor="#022C22"
+        android:textColorHint="#64748B"
+        android:textSize="14sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/pegon_mode_gundul_murni"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_slot_emerald"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:text="Gundul Murni"
+            android:textAllCaps="false"
+            android:textColor="#FDE68A"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/pegon_mode_gundul"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:text="Gundul Saksi"
+            android:textAllCaps="false"
+            android:textColor="#022C22"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/pegon_mode_berharakat"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:text="Berharakat"
+            android:textAllCaps="false"
+            android:textColor="#022C22"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/widget_bg_emerald"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:id="@+id/pegon_dialog_output_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Hasil Pegon Gundul Murni"
+            android:textColor="#FCD34D"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/pegon_dialog_output"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="end"
+            android:minHeight="44dp"
+            android:text="Hasil Pegon akan muncul otomatis..."
+            android:textColor="#FEF3C7"
+            android:textDirection="rtl"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/pegon_sample_1"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:text="aku cinta ngaji"
+            android:textAllCaps="false"
+            android:textColor="#044E3B"
+            android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/pegon_sample_2"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:text="ngaji bareng guru"
+            android:textAllCaps="false"
+            android:textColor="#044E3B"
+            android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/pegon_sample_3"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:paddingLeft="6dp"
+            android:paddingRight="6dp"
+            android:text="sapa sabar slamet"
+            android:textAllCaps="false"
+            android:textColor="#044E3B"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/pegon_dialog_clear"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Hapus"
+            android:textAllCaps="false"
+            android:textColor="#022C22"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/pegon_dialog_copy"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_pegon_inset"
+            android:minHeight="0dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Salin"
+            android:textAllCaps="false"
+            android:textColor="#044E3B"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/pegon_dialog_apply"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_slot_emerald"
+            android:minHeight="0dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="Tampilkan di Widget"
+            android:textAllCaps="false"
+            android:textColor="#FDE68A"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

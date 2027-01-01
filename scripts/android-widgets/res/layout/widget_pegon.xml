@@ -5,8 +5,9 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_cream"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
 
+    <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -15,8 +16,8 @@
 
         <ImageView
             android:id="@+id/widget_pegon_sticker"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="8dp"
             android:background="@drawable/widget_sticker_bg"
             android:contentDescription="Stiker belajar Pegon Gundul"
@@ -47,90 +48,150 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Latihan 1/18 · Gundul Polos"
+                android:text="Konverter Latin → Pegon Gundul"
                 android:textColor="#022C22"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_pegon_peek"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/widget_sticker_bg"
-            android:paddingLeft="9dp"
-            android:paddingTop="5dp"
-            android:paddingRight="9dp"
-            android:paddingBottom="5dp"
-            android:text="Intip"
-            android:textColor="#022C22"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_pegon_next"
+            android:id="@+id/widget_pegon_type_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_slot_emerald"
             android:paddingLeft="10dp"
-            android:paddingTop="5dp"
+            android:paddingTop="6dp"
             android:paddingRight="10dp"
-            android:paddingBottom="5dp"
-            android:text="Ganti"
+            android:paddingBottom="6dp"
+            android:text="✎ Ketik Latin"
             android:textColor="#FDE68A"
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/widget_pegon_arabic"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:ellipsize="end"
-        android:gravity="center"
-        android:maxLines="1"
-        android:text="بنر"
-        android:textColor="#022C22"
-        android:textSize="26sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/widget_pegon_hint"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:gravity="center"
-        android:maxLines="2"
-        android:text="Rangka: B – N – R"
-        android:textColor="#1E293B"
-        android:textSize="12sp" />
-
+    <!-- Live Converter Box (Tapping launches instant floating popup keyboard dialog) -->
     <LinearLayout
+        android:id="@+id/widget_pegon_converter_box"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1.15"
+        android:background="@drawable/widget_pegon_inset"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="8dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="8dp">
 
         <TextView
-            android:layout_width="0dp"
+            android:id="@+id/widget_pegon_converter_label"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Ketuk kartu untuk Konverter Pegon"
-            android:textColor="#475569"
-            android:textSize="9sp" />
+            android:text="Latin → Pegon Gundul Murni (Ketuk untuk ubah)"
+            android:textColor="#044E3B"
+            android:textSize="10sp"
+            android:textStyle="bold" />
 
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_pegon_converter_output"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Ayo Hijrah"
-            android:textColor="#B45309"
-            android:textSize="9sp"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="2"
+            android:text="Ketuk di sini untuk ketik kalimat sendiri..."
+            android:textColor="#022C22"
+            android:textSize="22sp"
             android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Bottom Compact Drill Strip -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_pegon_inset"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingLeft="12dp"
+        android:paddingTop="6dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_pegon_drill_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Latihan 1/18 · Gundul Polos"
+                android:textColor="#B45309"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_pegon_peek"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_sticker_bg"
+                android:paddingLeft="9dp"
+                android:paddingTop="4dp"
+                android:paddingRight="9dp"
+                android:paddingBottom="4dp"
+                android:text="Intip"
+                android:textColor="#022C22"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_pegon_next"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/widget_slot_emerald"
+                android:paddingLeft="9dp"
+                android:paddingTop="4dp"
+                android:paddingRight="9dp"
+                android:paddingBottom="4dp"
+                android:text="Ganti"
+                android:textColor="#FDE68A"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_pegon_arabic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="بنر"
+            android:textColor="#022C22"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_pegon_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="Rangka: B – N – R"
+            android:textColor="#334155"
+            android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>
